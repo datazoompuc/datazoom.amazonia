@@ -51,7 +51,7 @@ epe,industrial_energy_consumption,subsystem,,,https://www.epe.gov.br/sites-pt/pu
 epe,national_energy_balance,,,,https://dashboard.epe.gov.br/apps/livro-ben/livro/pt/dados/tabela_balanco_energitico_consolidado.xlsx,https://dashboard.epe.gov.br/apps/livro-ben/livro,1970-2025,,,Sheet1,,,epe
 ibama,collected_fines,,,,https://dadosabertos.ibama.gov.br/dados/SICAFI/$state$/Arrecadacao/arrecadacaobenstutelados.csv,,,municipality,,,,,
 ibama,distributed_fines,,,,https://dadosabertos.ibama.gov.br/dados/SICAFI/$state$/Quantidade/multasDistribuidasBensTutelados.csv,,,municipality,,,,,
-ibama,embargoed_areas,,,,https://pamgia.ibama.gov.br/geoservicos/arquivos/adm_embargo_ibama_a.shp.zip,,,municipality,,,,,
+ibama,embargoed_areas,,,,https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv,https://dadosabertos.ibama.gov.br/dataset/fiscalizacao-termo-de-embargo,,municipality,,,,,ibama
 iema,iema,,,,https://drive.google.com/uc?export=download&id=10JMRtzu3k95vl8cQmHkVMQ9nJovvIeNl,,2018,municipality,,,,,
 imazon,imazon_shp,,,,https://docs.google.com/uc?export=download&id=1JHc2J_U8VXHVuWVsi8wVBnNzZ37y1ehv,,2020,municipality,,,,,
 internal,geo_municipalities,,,,https://raw.githubusercontent.com/datazoompuc/datazoom.amazonia/master/data-raw/geo_municipalities.rds,,2020,municipality,,,,,

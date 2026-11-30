@@ -353,6 +353,23 @@ fixture <- fixture %>%
     sidra_code = dplyr::if_else(survey == "cempre", "9418/c12762/117897", sidra_code)
   )
 
+# Delta #26 -- ibama embargoed_areas (2026-11-28; see actions/scrapers/resolve_ibama.R's
+# header). One change to the existing row, shown by datasets_link():
+#   * url: the shapefile zip on pamgia.ibama.gov.br, which answers HTTP 404 since at least
+#     2026-11-28, -> IBAMA's open-data CSV of embargo terms (Azure Blob Storage), which load_ibama()
+#     now reads and returns as an sf object. available_time stays blank (the row is in
+#     manifest_validate.R's AVAILABLE_TIME_EXEMPT) and collected_fines / distributed_fines are
+#     untouched. docs_url (the portal's dataset page) and resolver were populated too (not
+#     datasets_link() columns).
+fixture <- fixture %>%
+  dplyr::mutate(
+    url = dplyr::if_else(
+      survey == "ibama" & dataset == "embargoed_areas",
+      "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv",
+      url
+    )
+  )
+
 # Delta #17 -- terraclimate (2026-10-19). The 14 variables' available_time
 # moves from "1958-2022" -- TerraClimate v1.0's span, carried over unchanged
 # from the hard-coded table of the pre-manifest releases; the Climatology Lab
