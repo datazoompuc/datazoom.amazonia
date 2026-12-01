@@ -16,20 +16,32 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}.
+A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), unless \code{raw_data = TRUE}, which returns the table as IBAMA publishes it, with every column as text.
 }
 \description{
-Loads information on environmental fines in the Amazon region
+Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
+}
+\details{
+\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. The files for fines are unchanged.
+
+About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
+
+\code{municipality_code} is IBAMA's own IBGE code, kept only where it is one (\code{NA} for the few terms registered with a code IBGE does not have, such as a "provisional municipality"). Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
+
+Until this version \code{"embargoed_areas"} was read from a shapefile that IBAMA took offline, and returned a plain \code{tibble} with a point (\code{longitude}, \code{latitude}) per area. The point is still there, as the reference location of the term, next to the polygons.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}
 ### DO NOT RUN ###
-# download treated embargoed areas data in english
+# download treated embargoed areas data in english (an sf object)
 data <- load_ibama(
   dataset = "embargoed_areas",
   raw_data = FALSE,
   language = "eng"
 )
+
+# keep only the terms that come with a polygon
+polygons <- data[!sf::st_is_empty(data), ]
 
 # download treated collected fines data from Bahia
 data <- load_ibama(

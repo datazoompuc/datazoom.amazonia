@@ -145,7 +145,8 @@ test_that("exempt rows are never reported, and the exemption is that narrow", {
   exempt <- dplyr::bind_rows(
     owned("degrad", "degrad", year = "2007"),
     owned("comex_dic", c("hs_codes", "ncm_codes")),
-    owned("aneel", "energy_enterprises_distributed")
+    owned("aneel", "energy_enterprises_distributed"),
+    owned("ibama", "embargoed_areas")
   )
   expect_length(available_time_not_refreshed(exempt, exempt), 0)
 

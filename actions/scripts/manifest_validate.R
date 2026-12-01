@@ -141,7 +141,8 @@ parse_available_time <- function(x) {
 AVAILABLE_TIME_EXEMPT <- list(
   list(survey = "degrad", dataset = NA_character_), # discontinued 2016, frozen
   list(survey = "comex_dic", dataset = NA_character_), # dictionaries, no years
-  list(survey = "aneel", dataset = "energy_enterprises_distributed") # a current register, no years
+  list(survey = "aneel", dataset = "energy_enterprises_distributed"), # a current register, no years
+  list(survey = "ibama", dataset = "embargoed_areas") # one cumulative table, no time_period: see resolve_ibama.R
 )
 
 is_available_time_exempt <- function(survey, dataset) {
