@@ -1,0 +1,44 @@
+# CITATION.cff for the datazoom.amazonia R package.
+# Enables GitHub's "Cite this repository" button. Keep in sync with
+# DESCRIPTION when the version or authors change.
+cff-version: 1.2.0
+message: "If you use datazoom.amazonia in your research, please cite it as below."
+type: software
+title: "datazoom.amazonia: Simplify Access to Data from the Amazon Region"
+abstract: >-
+  R package to download and process data on the Brazilian Amazon from official
+  sources (IBGE, INPE, MapBiomas, IBAMA, ANEEL and others): deforestation and
+  land use (PRODES, DETER, DEGRAD, MapBiomas), emissions (SEEG), climate,
+  agricultural and livestock production (PAM, PPM, PEVS, Agricultural Census),
+  mining (SIGMINE), energy and foreign trade, cleaned and standardized at the
+  municipality, state and regional levels.
+authors:
+  - family-names: "Tavares Regadas"
+    given-names: "Laura"
+    orcid: "https://orcid.org/0009-0002-8107-1806"
+    affiliation: "Pontifical Catholic University of Rio de Janeiro (PUC-Rio)"
+  - family-names: "Gonzaga"
+    given-names: "Gustavo"
+    affiliation: "Pontifical Catholic University of Rio de Janeiro (PUC-Rio)"
+  - name: "Data Zoom (PUC-Rio)"
+    email: "datazoom@econ.puc-rio.br"
+    website: "https://datazoom.com.br/"
+version: "1.2.0"
+date-released: "2026-07-03"
+license: MIT
+repository-code: "https://github.com/datazoompuc/datazoom.amazonia"
+repository-artifact: "https://CRAN.R-project.org/package=datazoom.amazonia"
+url: "https://datazoom.com.br/datazoom.amazonia/"
+keywords:
+  - R
+  - Amazon
+  - Legal Amazon
+  - Brazil
+  - deforestation
+  - PRODES
+  - DETER
+  - MapBiomas
+  - IBGE
+  - INPE
+  - environmental data
+  - open data
