@@ -21,7 +21,10 @@
 #' \code{source_uuid} preserves its alert identifier. \code{alert_id} is a
 #' sequence used to group the output pieces in that function call. Alerts with
 #' no positive-area municipal intersection remain once with missing
-#' municipality fields and missing \code{area}.
+#' municipality fields and missing \code{area}. Treated geometries are
+#' returned in IBGE's equal-area Albers CRS used for the overlay and area
+#' calculation; their coordinates are projected and their shape and distances
+#' are not preserved. Raw output is returned before this reprojection.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###

@@ -696,11 +696,13 @@ The TerraBrasilis metadata describes `AREATOTKM` as the full area before
 intersection and `UUID` as an alert identifier ([DETER
 metadata](https://terrabrasilis.dpi.inpe.br/geonetwork/srv/eng/catalog.search#/metadata/f2153c4a-915b-48a6-8658-963bdce7366c)).
 
-**Important note on CRS metadata**: `load_deter()` reprojects internally
-to IBGE’s official equal-area projection for area calculations (Albers,
-SIRGAS 2000/GRS80, central meridian -54) before computing `area` and
-overlaying municipality boundaries – not UTM zones (see “Important
-Considerations” below for the exact parameters).
+**Important note on CRS metadata**: `load_deter()` uses IBGE’s official
+equal-area projection (Albers, SIRGAS 2000/GRS80, central meridian -54)
+to compute `area` and overlay municipality boundaries – not UTM zones
+(see “Important Considerations” below for the exact parameters). Treated
+output geometries remain in this projection, so their coordinates and
+apparent shapes differ from the source. The projection preserves area,
+not shape or distance. Raw output is returned before this reprojection.
 
 ------------------------------------------------------------------------
 
@@ -808,12 +810,13 @@ Brazilian state - **Metadata**: Satellite source, confidence level
     continuously updated
 3.  **Minimum detection size**: Varies by sensor; typically 25 hectares
     for Amazon, larger for Cerrado
-4.  **CRS metadata**: `load_deter()` reprojects internally to IBGE’s
-    official equal-area projection for area calculations (Albers, SIRGAS
+4.  **CRS metadata**: `load_deter()` uses IBGE’s official equal-area
+    projection (Albers, SIRGAS
     2000/GRS80, central meridian -54, latitude of origin -12, standard
     parallels -2 and -22, false easting/northing 5,000,000/10,000,000)
-    before computing `area` and overlaying municipality boundaries – not
-    UTM zones.
+    to compute `area` and overlay municipality boundaries – not UTM zones.
+    Treated output geometry remains in Albers; its coordinates and apparent
+    shape are projected, while area is preserved.
 5.  **Overlapping municipalities**: Enhanced version accounts for alerts
     crossing municipality boundaries
 6.  **False positives possible**: Satellite detection can occasionally
@@ -905,7 +908,9 @@ same municipality, those fragments are united;
 (EPSG:4674), then reprojects the polygons and municipal boundaries to
 IBGE’s Brazil-wide Albers equal-area projection (GRS80; central meridian
 -54; standard parallels -2/-22) before measuring area. The resulting
-areas are in square metres.
+areas are in square metres. Treated output geometry remains in Albers, so
+its coordinates and apparent shape differ from the source; area is
+preserved.
 
 ------------------------------------------------------------------------
 
