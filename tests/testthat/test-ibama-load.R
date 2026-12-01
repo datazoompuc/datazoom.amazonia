@@ -7,8 +7,9 @@
 #
 # Only perform_download() is mocked (it writes a small CSV in the shape of IBAMA's real one -- UTF-8
 # with a BOM, ";"-delimited, every field quoted, the 51 columns, measured live 2026-11-28), so the
-# reader of external_download() and the treatment of load_ibama() both run. collected_fines and
-# distributed_fines are not tested here: they are untouched.
+# reader of external_download() and the treatment of load_ibama() both run. The fines
+# (collected_fines, distributed_fines) are tested in the second half of this file, from
+# "collected_fines and distributed_fines" down: there was no test of them at all before 2026-11-30.
 
 withr::defer(clear_download_cache(), teardown_env())
 
@@ -301,4 +302,242 @@ test_that("check_all_loads.R still checks all three ibama datasets", {
     if (is.call(e) && identical(e[[1]], as.name("<-")) && as.character(e[[2]]) %in% c("datasets_by_fn")) eval(e, settings)
   }
   expect_equal(settings$datasets_by_fn$load_ibama, c("embargoed_areas", "distributed_fines", "collected_fines"))
+})
+
+# =============================================================================================
+# collected_fines and distributed_fines (added 2026-11-30)
+#
+# The per-state CSVs of the manifest's `$state$` urls, as measured live that day: ";"-delimited,
+# UTF-8, CRLF, no BOM, unquoted, 18 (collected) and 13 (distributed) columns, municipality names in
+# capitals without accents, dates dd/mm/yyyy, money in Brazilian numbers ("1.185.000", "15.002,7")
+# -- except the legacy collected_fines' Valor do Auto, a decimal POINT ("500.0"). Only
+# perform_download() is mocked: external_download()'s reader and load_ibama() both run.
+# =============================================================================================
+
+FINES_COLUMNS <- list(
+  collected_fines = c(
+    "Nº AI", "Nome ou Razão Social", "CPF/CNPJ", "UF", "Município", "Status Débito", "Tipo Auto", "Tipo Infração",
+    "Enquadramento Legal", "Data Auto", "Valor do Auto", "Moeda", "Parcela", "Quantidade de Parcelas",
+    "Valor (Base) da Parcela", "Valor Pago", "Data Pagamento", "Última Atualização Relatório"
+  ),
+  distributed_fines = c(
+    "Nº AI", "Data Auto", "Nome ou Razão Social", "CPF/CNPJ", "UF", "Município", "Tipo Auto", "Tipo Infração",
+    "Enquadramento Legal", "Valor do Auto", "Moeda", "Situação Débito", "Última Atualização Relatório"
+  )
+)
+
+fines_rec <- function(...) {
+  values <- list(
+    "Nº AI" = "0QRNTRF2 - A", "Nome ou Razão Social" = "SINÉZIO JOSÉ FALCÃO", "CPF/CNPJ" = "***.123.456-**", "UF" = "AC",
+    "Município" = "RIO BRANCO", "Status Débito" = "Pago", "Situação Débito" = "Em aberto", "Tipo Auto" = "Multa",
+    "Tipo Infração" = "Flora", "Enquadramento Legal" = "Art. 70 da Lei 9.605/98", "Data Auto" = "26/01/2026",
+    "Valor do Auto" = "1.185.000", "Moeda" = "Real", "Parcela" = "1", "Quantidade de Parcelas" = "12",
+    "Valor (Base) da Parcela" = "5588,04", "Valor Pago" = "15.002,7", "Data Pagamento" = "20/02/2026",
+    "Última Atualização Relatório" = "30/11/2026 06:12"
+  )
+  given <- list(...)
+  for (n in names(given)) values[[n]] <- given[[n]]
+  values
+}
+
+# the bytes of one state's file, in the format of the files the manifest points at (or the zips': bom, LF)
+fines_file <- function(dataset, rows, columns = NULL, crlf = TRUE, bom = FALSE) {
+  columns <- columns %||% FINES_COLUMNS[[dataset]]
+  eol <- if (crlf) "\r\n" else "\n"
+  lines <- c(paste(columns, collapse = ";"), vapply(rows, function(r) paste(unlist(r[columns]), collapse = ";"), ""))
+  c(if (bom) as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(paste0(paste(lines, collapse = eol), eol))))
+}
+
+# one or two terms per state, the state in UF
+default_state_rows <- function(state) {
+  list(
+    fines_rec(UF = state, "Município" = if (state == "RR") "SAO LUIZ DO ANUAA" else "RIO BRANCO", "Nº AI" = paste0(state, "1")),
+    fines_rec(
+      UF = state, "Município" = "MUNICIPIO PROVISORIO", "Nº AI" = paste0(state, "2"), "Data Pagamento" = "", "Valor Pago" = "",
+      "Valor do Auto" = "65.000", "Valor (Base) da Parcela" = "6", "Status Débito" = "Em aberto"
+    )
+  )
+}
+
+# loads `dataset` with perform_download() writing what `files(dataset, state)` says for the state in the
+# url (default: two terms per state). Returns list(result, paths): the urls it was asked for, in order.
+load_fines <- function(dataset, ..., files = function(dataset, state) fines_file(dataset, default_state_rows(state))) {
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  paths <- character(0)
+  testthat::local_mocked_bindings(
+    perform_download = function(path, temp, download_method, source, ...) {
+      paths <<- c(paths, path)
+      state <- sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", path)
+      writeBin(files(dataset, state), temp)
+    }
+  )
+  out <- suppressMessages(load_ibama(dataset = dataset, ...))
+  list(result = out, paths = paths)
+}
+
+test_that("collected_fines in English: a tibble, one row per fine, the municipality matched by name to its IBGE code", {
+  got <- load_fines("collected_fines", states = "AC", language = "eng")$result
+  expect_false(inherits(got, "sf"))
+  expect_s3_class(got, "tbl_df")
+  expect_equal(nrow(got), 2)
+  expect_equal(
+    names(got),
+    c(
+      "municipality_code", "municipality", "state", "penalty_date", "report_number", "name_or_corporate_name", "cpf_cnpj",
+      "debt_status", "penalty", "infraction", "legal_framework", "penalty_value", "currency", "installment",
+      "number_of_installments", "base_installment_value", "value_paid", "payment_date", "report_last_update", "legal_amazon"
+    )
+  )
+  rio_branco <- datazoom.amazonia::municipalities$code_muni[datazoom.amazonia::municipalities$name_muni == "rio branco" &
+    datazoom.amazonia::municipalities$abbrev_state == "AC"]
+  expect_equal(got$municipality_code[1], rio_branco)
+  expect_equal(got$municipality[1], "RIO BRANCO") # IBAMA's own spelling, not the table's
+  expect_equal(got$legal_amazon[1], 1)
+  expect_true(is.na(got$municipality_code[2]) && is.na(got$legal_amazon[2])) # "Municipio Provisorio" is in no municipalities table
+  expect_equal(got$state, c("AC", "AC"))
+})
+
+test_that("the dates, the stamp and the money are converted: Date, POSIXct, numbers from Brazilian numbers, blanks NA", {
+  got <- load_fines("collected_fines", states = "AC", language = "eng")$result
+  expect_s3_class(got$penalty_date, "Date")
+  expect_equal(got$penalty_date[1], as.Date("2026-01-26"))
+  expect_s3_class(got$payment_date, "Date")
+  expect_equal(got$payment_date, as.Date(c("2026-02-20", NA)))
+  expect_s3_class(got$report_last_update, "POSIXct")
+  expect_equal(format(got$report_last_update[1], "%Y-%m-%d %H:%M"), "2026-11-30 06:12")
+  expect_equal(got$penalty_value, c(1185000, 65000)) # "1.185.000", "65.000": the dots are thousands separators
+  expect_equal(got$base_installment_value, c(5588.04, 6))
+  expect_equal(got$value_paid, c(15002.7, NA))
+  expect_true(is.numeric(got$penalty_value))
+})
+
+test_that("a name IBAMA spells the old way still gets its code through the 41 spelling fixes (Sao Luiz do Anuaa -> Sao Luiz, RR)", {
+  got <- load_fines("collected_fines", states = "RR", language = "eng")$result
+  sao_luiz <- datazoom.amazonia::municipalities$code_muni[datazoom.amazonia::municipalities$name_muni == "sao luiz" &
+    datazoom.amazonia::municipalities$abbrev_state == "RR"]
+  expect_length(sao_luiz, 1)
+  expect_equal(got$municipality_code[1], sao_luiz)
+  expect_equal(got$municipality[1], "SAO LUIZ DO ANUAA")
+})
+
+test_that("in Portuguese the IBGE code is cod_municipio, a number, the same as the English municipality_code -- it was named code_muni, and cod_municipio did not exist", {
+  for (dataset in c("collected_fines", "distributed_fines")) {
+    pt <- load_fines(dataset, states = "AC", language = "pt")$result
+    eng <- load_fines(dataset, states = "AC", language = "eng")$result
+    expect_true("cod_municipio" %in% names(pt), info = dataset)
+    expect_false("code_muni" %in% names(pt), info = dataset)
+    expect_true(is.numeric(pt$cod_municipio), info = dataset)
+    expect_equal(pt$cod_municipio, eng$municipality_code, info = dataset)
+    # the name column is still the name, and the code is not a copy of it (the old rename wrote one over the other)
+    expect_equal(pt$municipio, eng$municipality, info = dataset)
+    expect_false(identical(as.character(pt$cod_municipio), pt$municipio), info = dataset)
+    # the code, the name and the state come first, then the date, as before
+    expect_equal(names(pt)[1:3], c("cod_municipio", "municipio", "uf"), info = dataset)
+  }
+})
+
+test_that("the rest of the Portuguese names, and every value, are the English output's", {
+  pt <- load_fines("collected_fines", states = "AC", language = "pt")$result
+  eng <- load_fines("collected_fines", states = "AC", language = "eng")$result
+  expect_equal(
+    names(pt),
+    c(
+      "cod_municipio", "municipio", "uf", "data_penalidade", "no_ai", "nome_ou_razao_social", "cpf_cnpj", "status_debito",
+      "penalidade", "tipo_infracao", "enquadramento_legal", "valor_penalidade", "moeda", "parcela", "quantidade_de_parcelas",
+      "valor_base_da_parcela", "valor_pago", "data_pagamento", "ultima_atualizacao_relatorio", "amazonia_legal"
+    )
+  )
+  expect_equal(ncol(pt), ncol(eng))
+  expect_equal(unname(as.list(pt)), unname(as.list(eng)))
+})
+
+test_that("distributed_fines: 13 columns, the money in Brazilian numbers, the same treatment", {
+  eng <- load_fines("distributed_fines", states = "AC", language = "eng")$result
+  expect_equal(nrow(eng), 2)
+  expect_equal(
+    names(eng),
+    c(
+      "municipality_code", "municipality", "state", "penalty_date", "report_number", "name_or_corporate_name", "cpf_cnpj",
+      "penalty", "infraction", "legal_framework", "penalty_value", "currency", "situacao_debito", "report_last_update", "legal_amazon"
+    )
+  )
+  expect_equal(eng$penalty_value, c(1185000, 65000))
+  expect_s3_class(eng$penalty_date, "Date")
+  pt <- load_fines("distributed_fines", states = "AC", language = "pt")$result
+  expect_equal(names(pt)[1:5], c("cod_municipio", "municipio", "uf", "data_penalidade", "no_ai"))
+})
+
+test_that("states: one download per state in the order asked, and `states = \"all\"` reads the 27 of ibama_states, each at its own url", {
+  got <- load_fines("collected_fines", states = c("RR", "AC"), language = "eng")
+  expect_equal(sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", got$paths), c("RR", "AC"))
+  expect_equal(got$result$state, c("RR", "RR", "AC", "AC"))
+  expect_true(all(grepl("^https://dadosabertos\\.ibama\\.gov\\.br/dados/SICAFI/[A-Z]{2}/Arrecadacao/arrecadacaobenstutelados\\.csv$", got$paths)))
+
+  all <- load_fines("distributed_fines", language = "eng")
+  expect_equal(sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", all$paths), ibama_states)
+  expect_equal(nrow(all$result), 2 * 27)
+  expect_true(all(grepl("/Quantidade/multasDistribuidasBensTutelados\\.csv$", all$paths)))
+})
+
+test_that("raw data is the files as read, one table per state, named by state; the strings are marked UTF-8", {
+  got <- load_fines("collected_fines", states = c("AC", "RR"), raw_data = TRUE)$result
+  expect_named(got, c("AC", "RR"))
+  expect_equal(ncol(got$AC), 18)
+  expect_true(all(c("Nº AI", "Município", "Última Atualização Relatório") %in% names(got$AC)))
+  # the accents are right and marked as UTF-8, so that they are the same in a session that is not UTF-8
+  nome <- got$AC[["Nome ou Razão Social"]][1]
+  expect_equal(nome, "SINÉZIO JOSÉ FALCÃO")
+  expect_equal(Encoding(nome), "UTF-8")
+})
+
+test_that("the zips' format (a BOM, LF line ends) reads the same as the per-state files'", {
+  zipped <- function(dataset, state) fines_file(dataset, default_state_rows(state), crlf = FALSE, bom = TRUE)
+  a <- load_fines("collected_fines", states = "AC", language = "eng", files = zipped)$result
+  b <- load_fines("collected_fines", states = "AC", language = "eng")$result
+  expect_equal(a, b)
+  expect_false(any(grepl("\ufeff", names(a))))
+})
+
+test_that("Valor do Auto in the zips' format (text, Brazilian) is converted exactly; the legacy per-state files' decimal point is not -- a known bug (resolve_ibama.R, point 9)", {
+  brazilian <- function(dataset, state) {
+    fines_file(dataset, list(fines_rec(UF = state, "Valor do Auto" = "500"), fines_rec(UF = state, "Valor do Auto" = "5.588,04"), fines_rec(UF = state, "Valor do Auto" = "1.240,5")))
+  }
+  exact <- load_fines("collected_fines", states = "AC", language = "eng", files = brazilian)$result
+  expect_equal(exact$penalty_value, c(500, 5588.04, 1240.5))
+
+  # what the per-state collected_fines files carry today: fread() types the column numeric and the loader's
+  # gsub("[.]", "", ) drops the decimal point -- right for "500.0" (as.character() gives "500"), 100x for "5588.04"
+  legacy <- function(dataset, state) {
+    fines_file(dataset, list(fines_rec(UF = state, "Valor do Auto" = "500.0"), fines_rec(UF = state, "Valor do Auto" = "5588.04"), fines_rec(UF = state, "Valor do Auto" = "1240.5")))
+  }
+  wrong <- load_fines("collected_fines", states = "AC", language = "eng", files = legacy)$result
+  expect_equal(wrong$penalty_value, c(500, 558804, 12405)) # the true values are 500, 5588.04 and 1240.5
+})
+
+test_that("a column the loader needs, missing, stops with a message that names it and what the file has", {
+  for (lacking in c("Município", "UF", "Data Auto", "Tipo Auto", "Valor do Auto", "Última Atualização Relatório")) {
+    columns <- setdiff(FINES_COLUMNS$collected_fines, lacking)
+    expect_error(
+      load_fines("collected_fines", states = "AC", files = function(dataset, state) fines_file(dataset, default_state_rows(state), columns = columns)),
+      sprintf("table has no column %s", janitor::make_clean_names(lacking)),
+      fixed = TRUE, info = lacking
+    )
+  }
+})
+
+test_that("a column IBAMA adds comes through under its clean name; Data Pagamento (collected_fines only) and the other optional ones may be absent", {
+  with_new <- function(dataset, state) {
+    fines_file(dataset, lapply(default_state_rows(state), function(r) c(r, list("Novo Campo" = "x"))), columns = c(FINES_COLUMNS[[dataset]], "Novo Campo"))
+  }
+  got <- load_fines("collected_fines", states = "AC", language = "eng", files = with_new)$result
+  expect_true("novo_campo" %in% names(got))
+
+  without <- function(dataset, state) fines_file(dataset, default_state_rows(state), columns = setdiff(FINES_COLUMNS[[dataset]], c("Data Pagamento", "Moeda")))
+  got <- load_fines("collected_fines", states = "AC", language = "eng", files = without)$result
+  expect_false(any(c("payment_date", "currency") %in% names(got)))
+})
+
+test_that("no warning on a normal table, in either language", {
+  expect_no_warning(load_fines("collected_fines", states = "AC", language = "eng"))
+  expect_no_warning(load_fines("distributed_fines", states = "AC", language = "pt"))
 })

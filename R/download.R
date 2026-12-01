@@ -1034,11 +1034,23 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
     # load_ibama() (ibama_embargoed_areas(), R/ibama.R) converts what it needs, empty strings
     # to NA included: fread turns nothing into a missing value (na.strings = NULL; every field
     # is quoted today, so a "NA" is text either way, and this keeps it so if IBAMA stops quoting).
-    # collected_fines and distributed_fines are read by the generic branch below, as before.
+    # collected_fines and distributed_fines are read by the next branch.
     dat <- data.table::fread(
       temp,
       sep = ";", encoding = "UTF-8", colClasses = "character", na.strings = NULL, showProgress = FALSE
     )
+
+  } else if (param$source == "ibama") {
+    # FRAGILE: collected_fines and distributed_fines (the per-state CSVs): what the generic
+    # branch below does, plus encoding = "UTF-8". The files are UTF-8 (checked live 2026-11-30, in all 27
+    # states) and fread() only MARKS the encoding, it does not convert: unmarked, the strings
+    # are read in the session's native encoding, and in a session that is not UTF-8 (Windows R
+    # before 4.2, say) 4,107 of the 18,000 names in Acre's collected_fines came out garbled (an
+    # accented E read as two Windows-1252 characters); marked, all 18,000 are right (ASCII
+    # strings stay unmarked, so nothing else changes, and the municipality names are ASCII
+    # anyway). The types are still inferred, as before, and that is load-bearing: load_ibama()'s
+    # valor* conversion depends on how fread() types each column (see the FRAGILE note there).
+    dat <- data.table::fread(temp, encoding = "UTF-8")
 
   } else if (param$source == "ips") {
     # param$sheet carries the requested YEARS (see load_ips()), not raw tab

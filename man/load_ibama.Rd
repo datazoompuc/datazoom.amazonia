@@ -22,7 +22,7 @@ A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} objec
 Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
 }
 \details{
-\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. The files for fines are unchanged.
+\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's per-state CSVs of fines, one file per state, bound together; their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}.
 
 About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
 
