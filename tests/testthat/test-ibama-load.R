@@ -666,3 +666,65 @@ test_that("no warning on a normal table, in either language", {
   expect_no_warning(load_fines("collected_fines", states = "AC", language = "eng"))
   expect_no_warning(load_fines("distributed_fines", states = "AC", language = "pt"))
 })
+
+# ---- the date format --------------------------------------------------------------------------
+
+# state files with one row per element of `...`, each a list of values that replace fines_rec()'s
+dated_files <- function(...) {
+  rows <- list(...)
+  function(dataset, state) fines_file(dataset, lapply(rows, function(r) do.call(fines_rec, c(list(UF = state), r))))
+}
+
+test_that("a date the loader cannot read stops, naming the column and the value, instead of coming back NA or in the year 26", {
+  cases <- list(
+    list("Data Auto", "data_auto", "2026/01/26"),
+    list("Data Auto", "data_auto", "26-01-2026"),
+    list("Data Auto", "data_auto", "26/01/26"), # as.Date() reads the year 26
+    list("Data Auto", "data_auto", "31/02/2026"),
+    list("Data Pagamento", "data_pagamento", "20-02-2026"),
+    list("Última Atualização Relatório", "ultima_atualizacao_relatorio", "2026-12-02 06:06"), # ISO without seconds: fread() leaves it text
+    list("Última Atualização Relatório", "ultima_atualizacao_relatorio", "02-12-2026 06:06"),
+    list("Última Atualização Relatório", "ultima_atualizacao_relatorio", "02/12/2026")
+  )
+  for (case in cases) {
+    files <- dated_files(stats::setNames(list(case[[3]]), case[[1]]))
+    expect_error(
+      load_fines("collected_fines", states = "AC", files = files),
+      sprintf("cannot read in %s, such as '%s'", case[[2]], case[[3]]),
+      fixed = TRUE, info = case[[3]]
+    )
+  }
+  expect_error(
+    load_fines("distributed_fines", states = "AC", language = "pt", files = dated_files(list("Data Auto" = "26-01-2026"))),
+    "IBAMA's distributed_fines table has dates that load_ibama() cannot read in data_auto",
+    fixed = TRUE
+  )
+})
+
+test_that("two formats mixed in one column stop: fread() leaves it text, and the ISO values would be NA", {
+  files <- dated_files(list("Data Auto" = "26/01/2026"), list("Data Auto" = "2026-02-05"))
+  expect_error(load_fines("collected_fines", states = "AC", files = files), "such as '2026-02-05' (it expects dd/mm/yyyy)", fixed = TRUE)
+})
+
+test_that("the date check lets through blanks, a column with no value at all, and IBAMA's typing errors in the year", {
+  typos <- dated_files(list("Data Auto" = "15/11/0997", "Data Pagamento" = ""), list("Data Auto" = "01/01/2919", "Data Pagamento" = ""))
+  got <- load_fines("collected_fines", states = "AC", language = "eng", files = typos)$result
+  expect_equal(got$penalty_date, as.Date(c("0997-11-15", "2919-01-01")))
+  expect_true(all(is.na(got$payment_date)))
+})
+
+test_that("ISO 8601 dates, which IBAMA's data dictionary describes, are not stopped: fread() reads them and they come out right", {
+  iso <- dated_files(
+    list("Data Auto" = "2026-01-26", "Data Pagamento" = "2026-02-20", "Última Atualização Relatório" = "2026-12-02 06:06:00"),
+    list("Data Auto" = "2026-02-05", "Data Pagamento" = "", "Última Atualização Relatório" = "2026-12-02 06:06:00")
+  )
+  got <- load_fines("collected_fines", states = "AC", language = "eng", files = iso)$result
+  expect_equal(got$penalty_date, as.Date(c("2026-01-26", "2026-02-05")))
+  expect_equal(got$payment_date, as.Date(c("2026-02-20", NA)))
+  expect_equal(format(got$report_last_update[1], "%Y-%m-%d %H:%M"), "2026-12-02 06:06")
+})
+
+test_that("raw_data = TRUE returns the table whatever its dates look like", {
+  got <- load_fines("collected_fines", states = "AC", raw_data = TRUE, files = dated_files(list("Data Auto" = "26-01-2026")))$result
+  expect_equal(got$AC[["Data Auto"]], "26-01-2026")
+})

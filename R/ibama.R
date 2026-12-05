@@ -265,6 +265,12 @@ load_ibama <- function(dataset,
     # fread() would type a column holding only values like "1.000" as a number and read it as 1.
     # A decimal point would be misread ("5588.04" -> 558804, as in the per-state files read until
     # this version): resolve_ibama.R checks the format every run.
+    # FRAGILE: the dates are dd/mm/yyyy (the stamp with HH:MM), although IBAMA's data dictionary
+    # says ISO 8601 (checked 2026-12-04). fread() reads ISO dates as dates by itself, and they
+    # pass through the conversion right (the stamp then in UTC); other text would come back as
+    # NA, or in the year 26, so ibama_check_fines_dates() stops first.
+    ibama_check_fines_dates(dat, dataset)
+
     # Changing dates to date format
     dat <- dat %>%
       dplyr::mutate(
@@ -361,6 +367,39 @@ ibama_states <- c(
 ibama_fines_required <- c(
   "municipio", "uf", "data_auto", "tipo_auto", "valor_do_auto", "ultima_atualizacao_relatorio"
 )
+
+# The fines' date columns, as janitor::clean_names() writes them, and the format of each.
+ibama_fines_date_formats <- c(
+  data_auto = "%d/%m/%Y", data_pagamento = "%d/%m/%Y", ultima_atualizacao_relatorio = "%d/%m/%Y %H:%M"
+)
+
+#' Stops when a date column of the fines holds text that load_ibama() would not convert right:
+#' as.Date() and as.POSIXct() give NA for another format and read "26/01/26" as the year 26,
+#' without a word. Blanks are no date, and a column fread() already read as dates is not text.
+#' @noRd
+ibama_check_fines_dates <- function(dat, dataset) {
+  for (column in intersect(names(ibama_fines_date_formats), names(dat))) {
+    if (!is.character(dat[[column]])) next
+
+    values <- unique(dat[[column]]) # a few thousand, however many rows
+    values <- values[!is.na(values) & nzchar(values)]
+    format <- ibama_fines_date_formats[[column]]
+    unread <- values[
+      !grepl("^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}( |$)", values) | is.na(as.POSIXct(values, format = format, tz = "UTC"))
+    ]
+
+    if (length(unread) > 0) {
+      stop(
+        "IBAMA's ", dataset, " table has dates that load_ibama() cannot read in ", column,
+        ", such as '", unread[1], "' (it expects ", if (grepl("%H", format)) "dd/mm/yyyy HH:MM" else "dd/mm/yyyy",
+        "): IBAMA may have changed the format. raw_data = TRUE returns the table as IBAMA publishes it. ",
+        "Please report this at https://github.com/datazoompuc/datazoom.amazonia/issues.",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(NULL)
+}
 
 #' The requested states' tables of one of IBAMA's national fines zips, as a list named by state.
 #' `entry` is the manifest's archive_file: the name of a state's CSV in the zip, with `$state$`
