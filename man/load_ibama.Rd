@@ -11,7 +11,7 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 
 \item{raw_data}{A \code{boolean} setting the return of raw (\code{TRUE}) or processed (\code{FALSE}) data.}
 
-\item{states}{A \code{string} specifying for which states to download the data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). Does not apply to the "embargoed_areas" dataset.}
+\item{states}{A \code{string} specifying for which states to return data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). The fines are published as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) whatever \code{states} is; \code{states} chooses which states are read from it. Does not apply to the "embargoed_areas" dataset.}
 
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
@@ -22,7 +22,7 @@ A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} objec
 Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
 }
 \details{
-\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's per-state CSVs of fines, one file per state, bound together; their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}.
+\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's open-data tables of fines, published as one zip with a CSV per state; the requested states are bound together, their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}. Until this version they were read from per-state files that IBAMA stopped updating in April 2026, and in which some penalty values of \code{"collected_fines"} came out 10 or 100 times too big.
 
 About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
 

@@ -337,117 +337,150 @@ test_that("the resolver run on the committed row and a healthy IBAMA changes not
 })
 
 # =============================================================================================
-# collected_fines and distributed_fines (added 2026-11-30): 27 per-state files each, behind the
-# manifest's `$state$` urls. Measured live that day: ";"-delimited, UTF-8, CRLF, no BOM, 18 and
-# 13 columns, the same header in every state, dates dd/mm/yyyy, money in Brazilian numbers
-# ("1.185.000", "15.002,7") -- except collected_fines' Valor do Auto, a decimal point ("500.0").
+# collected_fines and distributed_fines: one national zip each, with a CSV per state (since
+# 2026-12-02; before, 27 per-state files each). Measured live that day: 27 entries per zip, UTF-8
+# with a BOM, ";"-delimited, LF, 18 and 13 columns, dates dd/mm/yyyy, money in Brazilian numbers.
+# The resolver reads the zip's age with a HEAD, its list of files and ONE entry with ranged
+# requests (zip_remote_listing.R, tested for itself in test-zip-remote-listing.R). Here the zips
+# are real, built locally; the helper's two HTTP functions read them through its own parsers.
 # =============================================================================================
 
-COLLECTED_COLUMNS <- IBAMA_FINES_KNOWN_COLUMNS$collected_fines
-DISTRIBUTED_COLUMNS <- IBAMA_FINES_KNOWN_COLUMNS$distributed_fines
+skip_if(!nzchar(Sys.which("zip")) && !nzchar(Sys.getenv("R_ZIPCMD")), "no zip program")
 
-# One row of a state's file, every column of both datasets (a dataset keeps its own)
+source(file.path(actions_dir, "scripts", "zip_remote_listing.R"), local = resolver_env)
+
+COLLECTED_COLUMNS <- IBAMA_FINES_KNOWN_COLUMNS$collected_fines
+
+# one row of a state's table, every column of both datasets (a dataset keeps its own)
 fines_row <- function(state = "AC", ...) {
   values <- list(
     "Nº AI" = "0QRNTRF2 - A", "Nome ou Razão Social" = "SINÉZIO JOSÉ FALCÃO", "CPF/CNPJ" = "***.123.456-**",
     "UF" = state, "Município" = "RIO BRANCO", "Status Débito" = "Pago", "Situação Débito" = "Em aberto",
     "Tipo Auto" = "Multa", "Tipo Infração" = "Flora", "Enquadramento Legal" = "Art. 70 da Lei 9.605/98",
     "Data Auto" = "26/01/2026", "Valor do Auto" = "1.185.000", "Moeda" = "Real", "Parcela" = "1",
-    "Quantidade de Parcelas" = "1", "Valor (Base) da Parcela" = "5588,04", "Valor Pago" = "15.002,7",
-    "Data Pagamento" = "20/02/2026", "Última Atualização Relatório" = "30/11/2026 06:12"
+    "Quantidade de Parcelas" = "1", "Valor (Base) da Parcela" = "5.588,04", "Valor Pago" = "15.002,7",
+    "Data Pagamento" = "20/02/2026", "Última Atualização Relatório" = "02/12/2026 06:06"
   )
   given <- list(...)
   for (n in names(given)) values[[n]] <- given[[n]]
   values
 }
 
-# The first bytes of a state's file: header, rows, and a last line the Range cut short. Like the
-# files the manifest points at (CRLF, no BOM) unless `crlf = FALSE, bom = TRUE` (the zips' format).
-fines_text <- function(dataset = "collected_fines", state = "AC", rows = NULL, columns = NULL, crlf = TRUE, bom = FALSE, sep = ";") {
+# one state's CSV, as in the zips: a BOM, ";", LF. Enough rows to be more than the resolver's floor.
+state_csv <- function(dataset, state, rows = NULL, columns = NULL, sep = ";", n = 80) {
   columns <- columns %||% IBAMA_FINES_KNOWN_COLUMNS[[dataset]]
-  rows <- rows %||% lapply(1:6, function(i) fines_row(state, "Nº AI" = paste0("A", i)))
-  eol <- if (crlf) "\r\n" else "\n"
+  rows <- rows %||% lapply(seq_len(n), function(i) fines_row(state, "Nº AI" = paste0(state, i)))
   lines <- c(paste(columns, collapse = sep), vapply(rows, function(r) paste(unlist(r[columns]), collapse = sep), ""))
-  paste0(if (bom) "\ufeff" else "", paste(lines, collapse = eol), eol, "A9;Nome ou Raz")
+  paste0(intToUtf8(0xFEFF), paste(lines, collapse = "\n"), "\n")
 }
 
-fines_dataset_of <- function(url) if (grepl("/Arrecadacao/", url, fixed = TRUE)) "collected_fines" else "distributed_fines"
-fines_state_of <- function(url) sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", url)
-FINES_TOTAL <- 5000000
-FRESH <- "Mon, 30 Nov 2026 09:15:10 GMT"
-STALE <- "Mon, 20 Apr 2026 01:03:14 GMT"
+PREFIX <- c(
+  collected_fines = "arrecadacao_de_multas_ambientais_por_bens_tutelados_",
+  distributed_fines = "multas_ambientais_distribuidas_por_bens_tutelados_"
+)
+entry_name <- function(dataset, state) paste0(PREFIX[[dataset]], state, ".csv")
 
-# A fake IBAMA with all three datasets. `fines(dataset, state)` -> text of the file (default: a healthy
-# one), `override(dataset, state, url)` may answer instead of it, `modified` is the fines' Last-Modified.
-fake_all <- function(fines = function(dataset, state) fines_text(dataset, state), override = function(dataset, state, url) NULL,
-                     modified = FRESH, seen = NULL) {
-  function(url, handle = NULL, ...) {
-    if (!is.null(seen)) seen$urls <- c(seen$urls, url)
-    if (!grepl("/SICAFI/", url, fixed = TRUE)) {
+# a zip of the dataset, as bytes. `csv(dataset, state)` makes each state's text (NULL leaves the
+# state out); `extra` are more files, name -> text.
+make_zip <- function(dataset, csv = function(dataset, state) state_csv(dataset, state), extra = list(), states = IBAMA_STATES) {
+  work <- withr::local_tempdir()
+  files <- character(0)
+  for (state in states) {
+    text <- csv(dataset, state)
+    if (is.null(text)) next
+    file <- entry_name(dataset, state)
+    writeBin(charToRaw(enc2utf8(text)), file.path(work, file))
+    files <- c(files, file)
+  }
+  for (name in names(extra)) {
+    writeLines(extra[[name]], file.path(work, name))
+    files <- c(files, name)
+  }
+  zip <- file.path(work, "out.zip")
+  withr::with_dir(work, utils::zip(zip, files, flags = "-q"))
+  readBin(zip, "raw", file.size(zip))
+}
+
+HEALTHY <- list(collected_fines = make_zip("collected_fines"), distributed_fines = make_zip("distributed_fines"))
+FRESH <- "Wed, 02 Dec 2026 09:09:37 GMT"
+
+dataset_of <- function(url) if (grepl("ARRECADACAO", url, fixed = TRUE)) "collected_fines" else "distributed_fines"
+
+# Runs the resolver with the zips' helper reading local bytes and curl answering the HEAD of a zip (and
+# the embargo table's ranged GET). `seen` collects what was asked.
+run_zips <- function(rows = fines_rows, zips = HEALTHY, now = NOW + 86400 * 2, modified = FRESH, head = NULL,
+                     extract = NULL, seen = new.env()) {
+  real_entries <- resolver_env$zip_remote_entries
+  real_extract <- resolver_env$zip_remote_extract_entry
+  on.exit({
+    resolver_env$zip_remote_entries <- real_entries
+    resolver_env$zip_remote_extract_entry <- real_extract
+  })
+  range_of <- function(bytes) function(from, to) bytes[(from + 1):min(to + 1, length(bytes))]
+  resolver_env$zip_remote_entries <- function(url, timeout_s = 30, ...) {
+    seen$listed <- c(seen$listed, url)
+    resolver_env$zip_entries_from_range_fn(range_of(zips[[dataset_of(url)]]), length(zips[[dataset_of(url)]]))
+  }
+  resolver_env$zip_remote_extract_entry <- extract %||% function(url, entry, timeout_s = 30, ...) {
+    seen$extracted <- c(seen$extracted, rawToChar(entry$fname_raw))
+    resolver_env$zip_extract_entry_from_range_fn(range_of(zips[[dataset_of(url)]]), entry)
+  }
+  server <- function(url, handle = NULL, ...) {
+    if (!grepl("\\.zip$", url)) {
       return(partial(sample_text()))
     }
-    dataset <- fines_dataset_of(url)
-    state <- fines_state_of(url)
-    override(dataset, state, url) %||% partial(fines(dataset, state), FINES_TOTAL, modified)
+    seen$heads <- c(seen$heads, url)
+    if (!is.null(head)) {
+      return(head(url))
+    }
+    resp(200L, "", c(sprintf("Content-Length: %d", length(zips[[dataset_of(url)]])), paste("Last-Modified:", modified)))
   }
+  with_ibama(server, suppressMessages(resolve_ibama(rows, now = now)))
 }
+failures_of <- function(...) attr(run_zips(...), "partial_failures")
+zip_error <- function(...) tryCatch({ run_zips(...); "NO ERROR" }, error = function(e) conditionMessage(e))
+# the collected_fines zip replaced, the distributed one healthy
+with_collected <- function(csv = NULL, ...) {
+  zips <- HEALTHY
+  zips$collected_fines <- make_zip("collected_fines", csv = csv %||% function(dataset, state) state_csv(dataset, state), ...)
+  zips
+}
+all_states <- function(rows) function(dataset, state) state_csv(dataset, state, rows = lapply(1:80, rows))
 
 # ---- the healthy path ---------------------------------------------------------------------
 
-test_that("a healthy IBAMA verifies all three rows: the 27 files of each fines dataset, one ranged request each, the url templates handed back unchanged", {
+test_that("a healthy IBAMA verifies all three rows: for each zip a HEAD, its list of files and ONE state's CSV; urls handed back unchanged", {
   seen <- new.env()
-  out <- run(fake_all(seen = seen), all_rows)
+  out <- run_zips(all_rows, seen = seen)
 
   expect_equal(nrow(out), 3)
   expect_setequal(out$dataset, c("embargoed_areas", "collected_fines", "distributed_fines"))
   expect_equal(unique(out$resolver), "ibama")
-  expect_equal(out$url[match(all_rows$dataset, out$dataset)], all_rows$url) # nothing is rewritten, templates included
+  expect_equal(out$url[match(all_rows$dataset, out$dataset)], all_rows$url)
   expect_false("available_time" %in% names(out))
   expect_null(attr(out, "partial_failures"))
 
-  # 1 + 27 + 27 requests, every state of both datasets exactly once
-  expect_length(seen$urls, 1 + 2 * 27)
-  expect_false(anyDuplicated(seen$urls) > 0)
-  for (dataset in c("collected_fines", "distributed_fines")) {
-    mine <- seen$urls[vapply(seen$urls, function(u) grepl("/SICAFI/", u, fixed = TRUE) && fines_dataset_of(u) == dataset, NA)]
-    expect_setequal(vapply(mine, fines_state_of, ""), IBAMA_STATES)
-    expect_true(all(grepl("^https://dadosabertos\\.ibama\\.gov\\.br/dados/SICAFI/[A-Z]{2}/", mine)))
-  }
+  expect_setequal(seen$heads, fines_rows$url)
+  expect_setequal(seen$listed, fines_rows$url)
+  expect_length(seen$extracted, 2) # one entry per zip, not 27
 })
 
-test_that("the committed fines rows: per-state templates owned by this resolver, the portal's dataset pages as docs_url, no available_time", {
+test_that("the committed fines rows: the national zips, the per-state file name as archive_file, the portal's pages as docs_url", {
   expect_equal(nrow(fines_rows), 2)
-  expect_equal(
-    fines_rows$url[match(c("collected_fines", "distributed_fines"), fines_rows$dataset)],
-    c(
-      "https://dadosabertos.ibama.gov.br/dados/SICAFI/$state$/Arrecadacao/arrecadacaobenstutelados.csv",
-      "https://dadosabertos.ibama.gov.br/dados/SICAFI/$state$/Quantidade/multasDistribuidasBensTutelados.csv"
-    )
-  )
-  expect_equal(
-    fines_rows$docs_url[match(c("collected_fines", "distributed_fines"), fines_rows$dataset)],
-    c(
-      "https://dadosabertos.ibama.gov.br/dataset/arrecadacao-de-multas-ambientais-bens-tutelados",
-      "https://dadosabertos.ibama.gov.br/dataset/multas-ambientais-distribuidas-por-bens-tutelados"
-    )
-  )
+  rows <- fines_rows[match(c("collected_fines", "distributed_fines"), fines_rows$dataset), ]
+  blob <- "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/"
+  expect_equal(rows$url, paste0(blob, c(
+    "ARRECADACAO_DE_MULTAS_AMBIENTAIS_POR_BENS_TUTELADOS/arrecadacao_de_multas_ambientais_por_bens_tutelados_csv.zip",
+    "MULTAS_AMBIENTAIS_DISTRIBUIDAS_POR_BENS_TUTELADOS/multas_ambientais_distribuidas_por_bens_tutelados_csv.zip"
+  )))
+  expect_equal(rows$archive_file, paste0(PREFIX, "$state$.csv"), ignore_attr = TRUE)
+  expect_equal(rows$docs_url, c(
+    "https://dadosabertos.ibama.gov.br/dataset/arrecadacao-de-multas-ambientais-bens-tutelados",
+    "https://dadosabertos.ibama.gov.br/dataset/multas-ambientais-distribuidas-por-bens-tutelados"
+  ))
   expect_true(all(is.na(fines_rows$available_time)))
   expect_equal(unique(fines_rows$resolver), "ibama")
-})
-
-test_that("a fines file in the zips' format -- BOM, LF, Brazilian money in Valor do Auto -- is verified as well as the per-state files'", {
-  zipped <- function(dataset, state) fines_text(dataset, state, crlf = FALSE, bom = TRUE)
-  out <- run(fake_all(fines = zipped), fines_rows)
-  expect_equal(nrow(out), 2)
-  expect_null(attr(out, "partial_failures"))
-})
-
-test_that("the sample's last line is dropped together with the CR before it: CRLF files are not read with a stray CR in the last field", {
-  # without that, the last stamp would be "30/11/2026 06:12\r" and fail its pattern -- it did, in the first live run
-  text <- fines_text("collected_fines", "AC", crlf = TRUE)
-  res <- ibama_check_fines_sample(text, FINES_TOTAL, "collected_fines", "AC")
-  expect_length(res$problem, 0)
-  expect_equal(res$n_rows, 6)
+  expect_false(any(grepl("$", fines_rows$url, fixed = TRUE))) # no placeholder: the validator HEAD-checks them
 })
 
 # ---- the copies of the loader's lists ---------------------------------------------------------
@@ -460,171 +493,155 @@ test_that("IBAMA_STATES and IBAMA_FINES_REQUIRED_COLUMNS are copies of the loade
   for (dataset in names(IBAMA_FINES_KNOWN_COLUMNS)) {
     known <- IBAMA_FINES_KNOWN_COLUMNS[[dataset]]
     expect_true(all(IBAMA_FINES_REQUIRED_COLUMNS %in% known), info = dataset)
-    expect_true(IBAMA_FINES_STAMP_COLUMN %in% known, info = dataset)
   }
   expect_length(IBAMA_FINES_KNOWN_COLUMNS$collected_fines, 18)
   expect_length(IBAMA_FINES_KNOWN_COLUMNS$distributed_fines, 13)
-  expect_true("Data Pagamento" %in% IBAMA_FINES_KNOWN_COLUMNS$collected_fines)
-  expect_false("Data Pagamento" %in% IBAMA_FINES_KNOWN_COLUMNS$distributed_fines)
 })
 
-# ---- the files ----------------------------------------------------------------------------------
+# ---- the zip's list of files ------------------------------------------------------------------
 
-test_that("one state's file that cannot be read fails the row, naming the state and the url -- and the other rows are still verified", {
-  gone <- resp(404L, "<html><body>404 Not Found</body></html>")
-  server <- fake_all(override = function(dataset, state, url) if (dataset == "collected_fines" && state == "MG") gone else NULL)
-  out <- run(server, all_rows)
-  expect_setequal(out$dataset, c("embargoed_areas", "distributed_fines"))
-  failures <- attr(out, "partial_failures")
+test_that("a state with no file in the zip FAILS the row, naming the states and what the zip has", {
+  zips <- with_collected(function(dataset, state) if (state %in% c("MG", "SP")) NULL else state_csv(dataset, state))
+  failures <- failures_of(zips = zips, rows = all_rows)
   expect_length(failures, 1)
-  expect_match(failures, "ibama/collected_fines: 1 of 27 state files failed: MG: HTTP 404 for https://dadosabertos.ibama.gov.br/dados/SICAFI/MG/Arrecadacao/", fixed = TRUE)
-  expect_match(failures, "404 Not Found", fixed = TRUE)
+  expect_match(failures, "ibama/collected_fines: the zip has no file for 2 of the 27 states (MG, SP)", fixed = TRUE)
+  expect_match(failures, "it has 25 file(s)", fixed = TRUE)
 })
 
-test_that("every state failing is reported as such, three examples and a count; all rows failing stops the resolver", {
-  msg <- error_message(fake_all(override = function(dataset, state, url) resp(503L, "unavailable")), fines_rows)
-  expect_match(msg, "all 2 row(s) failed verification", fixed = TRUE)
-  expect_match(msg, "27 of 27 state files failed", fixed = TRUE)
-  expect_match(msg, "and 24 more", fixed = TRUE)
-  expect_match(msg, "HTTP 503", fixed = TRUE)
+test_that("a state's file too small to be its table FAILS the row", {
+  zips <- with_collected(function(dataset, state) if (state == "RR") state_csv(dataset, state, n = 1) else state_csv(dataset, state))
+  expect_match(failures_of(zips = zips), "the file of RR in the zip is", fixed = TRUE)
 })
 
-test_that("a transport error in one state is a reason, not an exception", {
-  server <- fake_all(override = function(dataset, state, url) if (state == "AM") stop("Connection reset by peer") else NULL)
-  msg <- error_message(server, fines_rows)
-  expect_match(msg, "AM: request failed for https://dadosabertos.ibama.gov.br/dados/SICAFI/AM/", fixed = TRUE)
-  expect_match(msg, "Connection reset by peer", fixed = TRUE)
+test_that("a file in the zip that is no state's is a NOTE: the row is verified and the note names it", {
+  zips <- with_collected(extra = list("leia-me.txt" = "novo"))
+  out <- run_zips(zips = zips)
+  expect_equal(nrow(out), 2)
+  expect_match(attr(out, "partial_failures"), "the collected_fines zip also holds leia-me.txt, which load_ibama() does not read", fixed = TRUE)
 })
 
-test_that("a server that ignores Range (a 58 MB file sent whole) is cut off by the size limit, and the message says why", {
-  server <- fake_all(override = function(dataset, state, url) if (state == "MG") stop("Maximum file size exceeded") else NULL)
-  msg <- error_message(server, fines_rows[fines_rows$dataset == "collected_fines", ])
-  expect_match(msg, "no longer supports ranges", fixed = TRUE)
+test_that("an archive_file with no $state$ cannot name the states' files and FAILS the row", {
+  bad <- fines_rows[fines_rows$dataset == "collected_fines", ]
+  bad$archive_file <- "arrecadacao_AC.csv"
+  expect_match(zip_error(bad), "has no $state$ placeholder", fixed = TRUE)
+  bad$archive_file <- NA_character_
+  expect_match(zip_error(bad), "has no $state$ placeholder", fixed = TRUE)
 })
 
-test_that("an HTML page answered with HTTP 200, and a file no bigger than the sample, are not a state's table", {
-  html <- paste0("<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>", strrep("x", 80), "</body></html>")
-  msg <- error_message(fake_all(fines = function(dataset, state) html), fines_rows[1, ])
-  expect_match(msg, "the response is not a CSV; it starts with: <!DOCTYPE html>", fixed = TRUE)
+# ---- the one CSV that is read ----------------------------------------------------------------
 
-  tiny <- fake_all(override = function(dataset, state, url) partial(fines_text(fines_dataset_of(url), fines_state_of(url)), 20000, FRESH))
-  msg <- error_message(tiny, fines_rows[1, ])
-  expect_match(msg, "not bigger than the 65,536-byte sample: not a state's table", fixed = TRUE)
-})
-
-test_that("a sample with no complete line, a header with no ';', and a header with no row each fail with their own reason", {
-  expect_match(ibama_check_fines_sample(strrep("x", 100), FINES_TOTAL, "collected_fines", "AC")$problem, "no complete line", fixed = TRUE)
-  expect_match(ibama_check_fines_sample(fines_text(sep = ","), FINES_TOTAL, "collected_fines", "AC")$problem, "the delimiter is probably no longer ';'", fixed = TRUE)
-  header_only <- paste0(paste(COLLECTED_COLUMNS, collapse = ";"), "\r\n", "A9;cut")
-  expect_match(ibama_check_fines_sample(header_only, FINES_TOTAL, "collected_fines", "AC")$problem, "header and no row", fixed = TRUE)
-})
-
-# ---- the columns ---------------------------------------------------------------------------------
-
-test_that("a column the loader needs, missing from the header, FAILS the row: each of the six, named, with what the header has", {
+test_that("a column the loader needs, missing from the header, FAILS the row: each of the six, named", {
   for (lacking in IBAMA_FINES_REQUIRED_COLUMNS) {
     for (dataset in c("collected_fines", "distributed_fines")) {
       columns <- setdiff(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], lacking)
-      res <- ibama_check_fines_sample(fines_text(dataset, "AC", columns = columns), FINES_TOTAL, dataset, "AC")
+      res <- ibama_check_fines_csv(state_csv(dataset, "AC", columns = columns), dataset, "AC")
       expect_match(res$problem, sprintf("the header has no column %s, which load_ibama() needs", lacking), fixed = TRUE, info = paste(dataset, lacking))
     }
   }
 })
 
-test_that("a column added or dropped against what a dataset has is a NOTE, once -- not once per state", {
-  extra <- function(dataset, state) fines_text(dataset, state, columns = c(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Novo Campo"), rows = lapply(1:4, function(i) c(fines_row(state), list("Novo Campo" = "x"))))
-  out <- run(fake_all(fines = extra), fines_rows)
-  notes <- attr(out, "partial_failures")
-  expect_length(notes, 2) # one per dataset, not 27 each
-  expect_match(notes[grepl("collected_fines", notes)], "IBAMA added column(s) Novo Campo to the collected_fines files", fixed = TRUE)
-  expect_equal(nrow(out), 2)
+test_that("a column added or dropped is a NOTE; Data Pagamento's absence from distributed_fines is nothing", {
+  extra <- function(dataset, state) {
+    state_csv(dataset, state, columns = c(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Novo Campo"),
+      rows = lapply(1:80, function(i) c(fines_row(state), list("Novo Campo" = "x"))))
+  }
+  notes <- failures_of(zips = with_collected(extra))
+  expect_length(notes, 1)
+  expect_match(notes, "IBAMA added column(s) Novo Campo to the collected_fines files", fixed = TRUE)
 
-  fewer <- function(dataset, state) fines_text(dataset, state, columns = setdiff(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Moeda"))
-  notes <- attr(run(fake_all(fines = fewer), fines_rows), "partial_failures")
-  expect_length(notes, 2)
-  expect_match(notes[1], "IBAMA no longer has column(s) Moeda in the", fixed = TRUE)
-
-  # Data Pagamento belongs to collected_fines: its absence from distributed_fines is nothing
-  expect_null(attr(run(fake_all(), fines_rows), "partial_failures"))
+  fewer <- function(dataset, state) state_csv(dataset, state, columns = setdiff(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Moeda"))
+  expect_match(failures_of(zips = with_collected(fewer)), "IBAMA no longer has column(s) Moeda in the collected_fines files", fixed = TRUE)
+  expect_null(failures_of())
 })
 
-# ---- the formats ----------------------------------------------------------------------------------
+test_that("a header with no ';', and a file with a header and no row, fail with their own reason", {
+  expect_match(ibama_check_fines_csv(state_csv("collected_fines", "AC", sep = ","), "collected_fines", "AC")$problem, "the delimiter is probably no longer ';'", fixed = TRUE)
+  header_only <- paste0(paste(COLLECTED_COLUMNS, collapse = ";"), "\n")
+  expect_match(ibama_check_fines_csv(header_only, "collected_fines", "AC")$problem, "header and no row", fixed = TRUE)
+})
 
-test_that("Brazilian money passes in every shape the files have, and a decimal POINT fails the row: that is what the loader misreads (10x for one decimal, 100x for two)", {
-  ok <- c("500", "1.000", "65.000", "1.185.000", "15.002,7", "5588,04", "0", "6")
-  for (v in ok) {
-    res <- ibama_check_fines_sample(fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Valor do Auto" = v))), FINES_TOTAL, "collected_fines", "AC")
+test_that("Brazilian money passes in every shape the files have; a decimal POINT FAILS the row (load_ibama() would read it 10 or 100 times too big)", {
+  for (v in c("500", "1.000", "65.000", "1.185.000", "15.002,7", "5588,04", "0", "6")) {
+    res <- ibama_check_fines_csv(state_csv("collected_fines", "AC", rows = list(fines_row("AC", "Valor do Auto" = v))), "collected_fines", "AC")
     expect_length(res$problem, 0)
   }
-  for (v in c("500.0", "5588.04", "49253.3", "174000.0", "12.5", "1234.5678")) {
-    res <- ibama_check_fines_sample(fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Valor do Auto" = v))), FINES_TOTAL, "collected_fines", "AC")
-    expect_match(res$problem, sprintf("3 of 3 values of Valor do Auto are not Brazilian numbers like 1.185.000 or 15.002,7 (e.g. '%s')", v), fixed = TRUE, info = v)
+  for (v in c("500.0", "5588.04", "49253.3", "12.5", "1234.5678")) {
+    res <- ibama_check_fines_csv(state_csv("collected_fines", "AC", rows = list(fines_row("AC", "Valor do Auto" = v))), "collected_fines", "AC")
+    expect_match(res$problem, sprintf("values of Valor do Auto are not Brazilian numbers like 1.185.000 or 15.002,7 (e.g. '%s')", v), fixed = TRUE, info = v)
   }
-  # the same rule for the other money columns
-  res <- ibama_check_fines_sample(fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Valor Pago" = "353.5"))), FINES_TOTAL, "collected_fines", "AC")
-  expect_match(res$problem, "values of Valor Pago are not Brazilian numbers", fixed = TRUE)
+  # end to end: the legacy per-state format in the zip fails the row
+  legacy <- all_states(function(i) fines_row("AC", "Valor do Auto" = "500.0"))
+  expect_match(failures_of(zips = with_collected(legacy), rows = all_rows), "values of Valor do Auto are not Brazilian numbers", fixed = TRUE)
 })
 
-test_that("the legacy per-state collected_fines (a decimal point in Valor do Auto) fails all 27 states of that row, and distributed_fines is unaffected", {
-  legacy <- function(dataset, state) {
-    if (dataset == "collected_fines") fines_text(dataset, state, rows = lapply(1:6, function(i) fines_row(state, "Valor do Auto" = "500.0"))) else fines_text(dataset, state)
-  }
-  out <- run(fake_all(fines = legacy), all_rows)
-  expect_setequal(out$dataset, c("embargoed_areas", "distributed_fines"))
-  expect_match(attr(out, "partial_failures"), "ibama/collected_fines: 27 of 27 state files failed", fixed = TRUE)
+test_that("a date or the stamp in another format FAILS the row, naming the column and a value; an empty Data Pagamento is nothing", {
+  check <- function(...) ibama_check_fines_csv(state_csv("collected_fines", "AC", rows = list(fines_row("AC", ...))), "collected_fines", "AC")$problem
+  expect_match(check("Data Auto" = "2026-01-26"), "values of Data Auto are not dd/mm/yyyy (e.g. '2026-01-26')", fixed = TRUE)
+  expect_match(check("Data Pagamento" = "26/01/26"), "values of Data Pagamento are not dd/mm/yyyy", fixed = TRUE)
+  expect_match(check("Última Atualização Relatório" = "2026-12-02 06:06:00"), "of Última Atualização Relatório are not dd/mm/yyyy HH:MM", fixed = TRUE)
+  expect_length(check("Data Pagamento" = "", "Valor Pago" = ""), 0)
+  # IBAMA's typing errors are in the right format: not the resolver's business
+  expect_length(check("Data Auto" = "15/11/0997", "Data Pagamento" = "01/01/2919"), 0)
 })
 
-test_that("a date or the stamp in another format FAILS the row, naming the column and a value", {
-  iso <- fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Data Auto" = "2026-01-26")))
-  expect_match(ibama_check_fines_sample(iso, FINES_TOTAL, "collected_fines", "AC")$problem, "3 of 3 values of Data Auto are not dd/mm/yyyy (e.g. '2026-01-26')", fixed = TRUE)
-  paid <- fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Data Pagamento" = "26/01/26")))
-  expect_match(ibama_check_fines_sample(paid, FINES_TOTAL, "collected_fines", "AC")$problem, "values of Data Pagamento are not dd/mm/yyyy", fixed = TRUE)
-  stamp <- fines_text("distributed_fines", rows = lapply(1:3, function(i) fines_row("AC", "Última Atualização Relatório" = "2026-11-30 06:12:00")))
-  expect_match(ibama_check_fines_sample(stamp, FINES_TOTAL, "distributed_fines", "AC")$problem, "of Última Atualização Relatório are not dd/mm/yyyy HH:MM", fixed = TRUE)
-  # an empty Data Pagamento (an unpaid fine) is no format problem
-  unpaid <- fines_text(rows = lapply(1:3, function(i) fines_row("AC", "Data Pagamento" = "", "Valor Pago" = "")))
-  expect_length(ibama_check_fines_sample(unpaid, FINES_TOTAL, "collected_fines", "AC")$problem, 0)
+test_that("a CSV that is another state's (UF) FAILS the row; a few odd rows do not", {
+  wrong <- state_csv("collected_fines", "AC", rows = lapply(1:6, function(i) fines_row("RR")))
+  expect_match(ibama_check_fines_csv(wrong, "collected_fines", "AC")$problem, "only 0% of its UF are 'AC' (e.g. 'RR'): this may be another state's file", fixed = TRUE)
+  mostly <- state_csv("collected_fines", "AC", rows = c(lapply(1:19, function(i) fines_row("AC")), list(fines_row("GO"))))
+  expect_length(ibama_check_fines_csv(mostly, "collected_fines", "AC")$problem, 0)
 })
 
-test_that("implausible dates IBAMA's files really have (a Data Auto in year 997, a Data Pagamento in 2919) are in the right format and are not the resolver's business", {
-  odd <- fines_text(rows = list(fines_row("AC", "Data Auto" = "15/11/0997", "Data Pagamento" = "01/01/2919"), fines_row("AC")))
-  expect_length(ibama_check_fines_sample(odd, FINES_TOTAL, "collected_fines", "AC")$problem, 0)
+test_that("the smallest state's CSV is the one read", {
+  zips <- with_collected(function(dataset, state) state_csv(dataset, state, n = if (state == "SE") 70 else 200))
+  seen <- new.env()
+  run_zips(fines_rows[fines_rows$dataset == "collected_fines", ], zips = zips, seen = seen)
+  expect_equal(seen$extracted, entry_name("collected_fines", "SE"))
 })
 
-test_that("a state's file that is another state's (UF) FAILS the row; a few odd rows (the loader fixes some UFs) do not", {
-  wrong <- fines_text(rows = lapply(1:6, function(i) fines_row("RR")))
-  expect_match(ibama_check_fines_sample(wrong, FINES_TOTAL, "collected_fines", "AC")$problem, "only 0% of the sample's UF are 'AC' (e.g. 'RR'): this may be another state's file", fixed = TRUE)
-  mostly <- fines_text(rows = c(lapply(1:19, function(i) fines_row("AC")), list(fines_row("GO"))))
-  expect_length(ibama_check_fines_sample(mostly, FINES_TOTAL, "collected_fines", "AC")$problem, 0)
+# ---- the zip as a whole -----------------------------------------------------------------------
+
+test_that("a HEAD that fails, a download that is no zip, and an entry that cannot be extracted are each a reason; other rows are still verified", {
+  gone <- function(url) resp(404L, "BlobNotFound")
+  expect_match(zip_error(head = gone), "HTTP 404 for https://stibamadadosabertosprd", fixed = TRUE)
+  expect_match(zip_error(head = function(url) stop("Could not resolve host")), "request failed for https://stibamadadosabertosprd", fixed = TRUE)
+
+  notzip <- list(collected_fines = charToRaw(strrep("<html>not a zip</html>", 200)), distributed_fines = HEALTHY$distributed_fines)
+  failures <- failures_of(zips = notzip, rows = all_rows)
+  expect_length(failures, 1)
+  expect_match(failures, "could not read the list of files of the zip", fixed = TRUE)
+
+  broken <- function(url, entry, timeout_s = 30, ...) stop("zip_remote_extract_entry(): expected HTTP 206, got 200")
+  expect_match(zip_error(extract = broken), "could not extract", fixed = TRUE)
 })
 
-# ---- the age of the files ------------------------------------------------------------------------
+# ---- the age of the zip ------------------------------------------------------------------------
 
-test_that("files not modified for more than 90 days are a NOTE with the dates and a pointer to docs_url -- the row is still verified", {
-  out <- run(fake_all(modified = STALE), fines_rows, now = as.POSIXct("2026-11-30 12:00:00", tz = "UTC"))
+test_that("a zip not modified for more than 90 days is a NOTE with the date and a pointer to docs_url -- the row is still verified", {
+  out <- run_zips(modified = "Mon, 20 Apr 2026 01:03:14 GMT", now = as.POSIXct("2026-12-02 12:00:00", tz = "UTC"))
   expect_equal(nrow(out), 2)
   notes <- attr(out, "partial_failures")
   expect_length(notes, 2)
-  expect_match(notes[1], "27 of the 27 ", fixed = TRUE)
-  expect_match(notes[1], "files were last modified more than 90 days ago (the oldest on 2026-04-20, 224 days; the newest on 2026-04-20)", fixed = TRUE)
+  expect_match(notes[1], "zip was last modified on 2026-04-20, 226 days ago (over 90)", fixed = TRUE)
   expect_match(notes[1], "see docs_url", fixed = TRUE)
 })
 
 test_that("the age limit: exactly 90 days is fine, 91 is a note, and an unreadable Last-Modified is no note and no failure", {
-  # an HTTP date written with English names whatever the session's locale (format() would use its own)
-  edge <- function(days) {
-    t <- as.POSIXlt(NOW - days * 86400, tz = "UTC")
+  base <- as.POSIXct("2026-12-02 12:00:00", tz = "UTC")
+  http_date <- function(days) {
+    t <- as.POSIXlt(base - days * 86400, tz = "UTC")
     sprintf(
       "%s, %02d %s %d %02d:%02d:%02d GMT", c("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[t$wday + 1], t$mday,
       month.abb[t$mon + 1], t$year + 1900, t$hour, t$min, as.integer(t$sec)
     )
   }
-  expect_null(attr(run(fake_all(modified = edge(90)), fines_rows), "partial_failures"))
-  expect_length(attr(run(fake_all(modified = edge(91)), fines_rows), "partial_failures"), 2)
-  expect_null(attr(run(fake_all(modified = "not a date"), fines_rows), "partial_failures"))
+  expect_null(failures_of(modified = http_date(90), now = base))
+  expect_length(failures_of(modified = http_date(91), now = base), 2)
+  expect_null(failures_of(modified = "not a date", now = base))
 })
 
-test_that("a changed row lists the notes and the fines' FRAGILE tags reach it: the money conversion and the reader are tagged", {
+# ---- the FRAGILE notes --------------------------------------------------------------------------
+
+test_that("the fines' FRAGILE tags reach a changed row: the columns, the money conversion and the zip reader are tagged", {
   frag_env <- new.env()
   source(file.path(actions_dir, "scripts", "fragility_notes.R"), local = frag_env)
   notes <- frag_env$collect_fragility_notes(file.path(pkg_root, "R", "ibama.R"), "R/ibama.R")
@@ -632,10 +649,4 @@ test_that("a changed row lists the notes and the fines' FRAGILE tags reach it: t
   expect_true(any(grepl("ibama_fines_required", notes, fixed = TRUE)))
   dl <- frag_env$collect_fragility_notes(file.path(pkg_root, "R", "download.R"), "R/download.R")
   expect_true(any(grepl("collected_fines and distributed_fines", dl, fixed = TRUE)))
-})
-
-test_that("a fines row whose url has no $state$ is refused with that said", {
-  bad <- fines_rows[1, ]
-  bad$url <- "https://dadosabertos.ibama.gov.br/dados/SICAFI/AC/Arrecadacao/arrecadacaobenstutelados.csv"
-  expect_match(error_message(fake_all(), bad), "has no $state$ placeholder", fixed = TRUE)
 })

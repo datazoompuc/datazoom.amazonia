@@ -370,6 +370,25 @@ fixture <- fixture %>%
     )
   )
 
+# Delta #27 -- ibama collected_fines and distributed_fines (2026-12-02; see
+# actions/scrapers/resolve_ibama.R's header). One change to each existing row, shown by
+# datasets_link():
+#   * url: the per-state `$state$` CSVs on dadosabertos.ibama.gov.br, which IBAMA stopped
+#     updating on 2026-04-20, -> IBAMA's national zip of each (Azure Blob Storage), which holds
+#     one CSV per state and was current on 2026-12-02. The name of a state's CSV in the zip is the row's
+#     new archive_file, not a datasets_link() column. docs_url, resolver and available_time
+#     are unchanged.
+fixture <- fixture %>%
+  dplyr::mutate(
+    url = dplyr::case_when(
+      survey == "ibama" & dataset == "collected_fines" ~
+        "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/ARRECADACAO_DE_MULTAS_AMBIENTAIS_POR_BENS_TUTELADOS/arrecadacao_de_multas_ambientais_por_bens_tutelados_csv.zip",
+      survey == "ibama" & dataset == "distributed_fines" ~
+        "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/MULTAS_AMBIENTAIS_DISTRIBUIDAS_POR_BENS_TUTELADOS/multas_ambientais_distribuidas_por_bens_tutelados_csv.zip",
+      TRUE ~ url
+    )
+  )
+
 # Delta #17 -- terraclimate (2026-10-19). The 14 variables' available_time
 # moves from "1958-2022" -- TerraClimate v1.0's span, carried over unchanged
 # from the hard-coded table of the pre-manifest releases; the Climatology Lab

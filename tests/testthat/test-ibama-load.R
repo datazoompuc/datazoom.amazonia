@@ -9,7 +9,7 @@
 # with a BOM, ";"-delimited, every field quoted, the 51 columns, measured live 2026-11-28), so the
 # reader of external_download() and the treatment of load_ibama() both run. The fines
 # (collected_fines, distributed_fines) are tested in the second half of this file, from
-# "collected_fines and distributed_fines" down: there was no test of them at all before 2026-11-30.
+# "collected_fines and distributed_fines" down.
 
 withr::defer(clear_download_cache(), teardown_env())
 
@@ -92,7 +92,7 @@ test_that("the manifest says what these tests assume: embargoed_areas is IBAMA's
 
 # ---- what is downloaded, and how it is read ---------------------------------------------------
 
-test_that("all three ibama datasets are downloaded to a .csv, the extension read off their urls (no override needed any more)", {
+test_that("embargoed_areas is downloaded to a .csv and read all text; the extensions are read off the urls (no override needed)", {
   withr::local_options(datazoom.amazonia.cache = FALSE)
   temps <- character(0)
   testthat::local_mocked_bindings(
@@ -102,13 +102,8 @@ test_that("all three ibama datasets are downloaded to a .csv, the extension read
     }
   )
   embargoed <- external_download(source = "ibama", dataset = "embargoed_areas", state = "all")
-  collected <- external_download(source = "ibama", dataset = "collected_fines", state = "AC")
-  external_download(source = "ibama", dataset = "distributed_fines", state = "AC")
-  expect_length(temps, 3)
-  expect_true(all(grepl("\\.csv$", temps)))
-  # and only embargoed_areas has a reader of its own (all text); the fines go through the generic fread()
-  expect_true(is.character(embargoed$a))
-  expect_true(is.numeric(collected$a))
+  expect_match(temps, "\\.csv$")
+  expect_true(is.character(embargoed$a)) # its own reader (all text), not the generic fread()
 })
 
 test_that("embargoed_areas is read as text, from UTF-8: the process number keeps its leading zero, accents survive, a blank is a blank", {
@@ -305,13 +300,12 @@ test_that("check_all_loads.R still checks all three ibama datasets", {
 })
 
 # =============================================================================================
-# collected_fines and distributed_fines (added 2026-11-30)
-#
-# The per-state CSVs of the manifest's `$state$` urls, as measured live that day: ";"-delimited,
-# UTF-8, CRLF, no BOM, unquoted, 18 (collected) and 13 (distributed) columns, municipality names in
-# capitals without accents, dates dd/mm/yyyy, money in Brazilian numbers ("1.185.000", "15.002,7")
-# -- except the legacy collected_fines' Valor do Auto, a decimal POINT ("500.0"). Only
-# perform_download() is mocked: external_download()'s reader and load_ibama() both run.
+# collected_fines and distributed_fines: one national zip each, with a CSV per state (since
+# 2026-12-02; before, the 27 per-state CSVs IBAMA stopped updating in April 2026). The CSVs, as
+# measured live that day: UTF-8 with a BOM, ";"-delimited, LF, unquoted, 18 (collected) and 13
+# (distributed) columns, municipality names in capitals without accents, dates dd/mm/yyyy, money
+# in Brazilian numbers ("1.185.000", "15.002,7"). Only perform_download() is mocked: it writes a
+# real zip, built here, so external_download(), the zip reader and load_ibama() all run.
 # =============================================================================================
 
 FINES_COLUMNS <- list(
@@ -332,23 +326,22 @@ fines_rec <- function(...) {
     "Município" = "RIO BRANCO", "Status Débito" = "Pago", "Situação Débito" = "Em aberto", "Tipo Auto" = "Multa",
     "Tipo Infração" = "Flora", "Enquadramento Legal" = "Art. 70 da Lei 9.605/98", "Data Auto" = "26/01/2026",
     "Valor do Auto" = "1.185.000", "Moeda" = "Real", "Parcela" = "1", "Quantidade de Parcelas" = "12",
-    "Valor (Base) da Parcela" = "5588,04", "Valor Pago" = "15.002,7", "Data Pagamento" = "20/02/2026",
-    "Última Atualização Relatório" = "30/11/2026 06:12"
+    "Valor (Base) da Parcela" = "5.588,04", "Valor Pago" = "15.002,7", "Data Pagamento" = "20/02/2026",
+    "Última Atualização Relatório" = "02/12/2026 06:06"
   )
   given <- list(...)
   for (n in names(given)) values[[n]] <- given[[n]]
   values
 }
 
-# the bytes of one state's file, in the format of the files the manifest points at (or the zips': bom, LF)
-fines_file <- function(dataset, rows, columns = NULL, crlf = TRUE, bom = FALSE) {
+# the bytes of one state's CSV, as in the zips: a BOM, ";", LF
+fines_file <- function(dataset, rows, columns = NULL) {
   columns <- columns %||% FINES_COLUMNS[[dataset]]
-  eol <- if (crlf) "\r\n" else "\n"
   lines <- c(paste(columns, collapse = ";"), vapply(rows, function(r) paste(unlist(r[columns]), collapse = ";"), ""))
-  c(if (bom) as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(paste0(paste(lines, collapse = eol), eol))))
+  c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(paste0(paste(lines, collapse = "\n"), "\n"))))
 }
 
-# one or two terms per state, the state in UF
+# two terms per state, the state in UF
 default_state_rows <- function(state) {
   list(
     fines_rec(UF = state, "Município" = if (state == "RR") "SAO LUIZ DO ANUAA" else "RIO BRANCO", "Nº AI" = paste0(state, "1")),
@@ -358,22 +351,60 @@ default_state_rows <- function(state) {
     )
   )
 }
+default_file <- function(dataset, state) fines_file(dataset, default_state_rows(state))
 
-# loads `dataset` with perform_download() writing what `files(dataset, state)` says for the state in the
-# url (default: two terms per state). Returns list(result, paths): the urls it was asked for, in order.
-load_fines <- function(dataset, ..., files = function(dataset, state) fines_file(dataset, default_state_rows(state))) {
-  withr::local_options(datazoom.amazonia.cache = FALSE)
-  paths <- character(0)
+# the bytes of the dataset's zip: `files(dataset, state)` gives each state's CSV (NULL: left out),
+# each named as the manifest's archive_file says
+fines_zip <- function(dataset, files = default_file, states = ibama_states) {
+  skip_if(!nzchar(Sys.which("zip")) && !nzchar(Sys.getenv("R_ZIPCMD")), "no zip program")
+  work <- withr::local_tempdir()
+  entry <- datazoom.amazonia:::dataset_field("ibama", dataset, "archive_file")
+  made <- character(0)
+  for (state in states) {
+    bytes <- files(dataset, state)
+    if (is.null(bytes)) next
+    name <- sub("$state$", state, entry, fixed = TRUE)
+    writeBin(bytes, file.path(work, name))
+    made <- c(made, name)
+  }
+  zip <- file.path(work, "out.zip")
+  withr::with_dir(work, utils::zip(zip, made, flags = "-q"))
+  readBin(zip, "raw", file.size(zip))
+}
+
+# mocks perform_download() to write `bytes`; returns an environment that records each download
+mock_zip_download <- function(bytes, env = parent.frame()) {
+  seen <- new.env()
+  seen$path <- character(0)
+  seen$temp <- character(0)
   testthat::local_mocked_bindings(
     perform_download = function(path, temp, download_method, source, ...) {
-      paths <<- c(paths, path)
-      state <- sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", path)
-      writeBin(files(dataset, state), temp)
-    }
+      seen$path <- c(seen$path, path)
+      seen$temp <- c(seen$temp, temp)
+      writeBin(if (is.function(bytes)) bytes(path) else bytes, temp)
+    },
+    .env = env
   )
-  out <- suppressMessages(load_ibama(dataset = dataset, ...))
-  list(result = out, paths = paths)
+  seen
 }
+
+# loads `dataset` (cache off) from a zip whose state files are `files(dataset, state)`.
+# Returns list(result, seen).
+load_fines <- function(dataset, ..., files = default_file, bytes = fines_zip(dataset, files)) {
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  seen <- mock_zip_download(bytes)
+  out <- suppressMessages(load_ibama(dataset = dataset, ...))
+  list(result = out, seen = seen)
+}
+
+test_that("the manifest says what these tests assume: each fines dataset is a national zip, with a CSV per state named by archive_file", {
+  for (dataset in c("collected_fines", "distributed_fines")) {
+    url <- datasets_link(source = "ibama", dataset = dataset, url = TRUE)
+    expect_match(url, "^https://stibamadadosabertosprd\\.blob\\.core\\.windows\\.net/dados-abertos/.*_csv\\.zip$", info = dataset)
+    entry <- datazoom.amazonia:::dataset_field("ibama", dataset, "archive_file")
+    expect_match(entry, "_$state$.csv", fixed = TRUE, info = dataset)
+  }
+})
 
 test_that("collected_fines in English: a tibble, one row per fine, the municipality matched by name to its IBGE code", {
   got <- load_fines("collected_fines", states = "AC", language = "eng")$result
@@ -395,6 +426,7 @@ test_that("collected_fines in English: a tibble, one row per fine, the municipal
   expect_equal(got$legal_amazon[1], 1)
   expect_true(is.na(got$municipality_code[2]) && is.na(got$legal_amazon[2])) # "Municipio Provisorio" is in no municipalities table
   expect_equal(got$state, c("AC", "AC"))
+  expect_equal(got$report_number, c("AC1", "AC2"))
 })
 
 test_that("the dates, the stamp and the money are converted: Date, POSIXct, numbers from Brazilian numbers, blanks NA", {
@@ -404,11 +436,41 @@ test_that("the dates, the stamp and the money are converted: Date, POSIXct, numb
   expect_s3_class(got$payment_date, "Date")
   expect_equal(got$payment_date, as.Date(c("2026-02-20", NA)))
   expect_s3_class(got$report_last_update, "POSIXct")
-  expect_equal(format(got$report_last_update[1], "%Y-%m-%d %H:%M"), "2026-11-30 06:12")
+  expect_equal(format(got$report_last_update[1], "%Y-%m-%d %H:%M"), "2026-12-02 06:06")
   expect_equal(got$penalty_value, c(1185000, 65000)) # "1.185.000", "65.000": the dots are thousands separators
   expect_equal(got$base_installment_value, c(5588.04, 6))
   expect_equal(got$value_paid, c(15002.7, NA))
   expect_true(is.numeric(got$penalty_value))
+})
+
+test_that("a penalty keeps its cents: the values the old per-state files read 10 or 100 times too big come out right", {
+  values <- function(dataset, state) {
+    fines_file(dataset, lapply(c("500", "5.588,04", "1.240,5", "49.253,3", "1.185.000"), function(v) fines_rec(UF = state, "Valor do Auto" = v)))
+  }
+  for (dataset in c("collected_fines", "distributed_fines")) {
+    got <- load_fines(dataset, states = "AC", language = "eng", files = values)$result
+    expect_equal(got$penalty_value, c(500, 5588.04, 1240.5, 49253.3, 1185000), info = dataset)
+  }
+})
+
+test_that("a money column holding only values like \"1.000\" is not read as 1: the Valor columns are read as text", {
+  round_values <- function(dataset, state) {
+    fines_file(dataset, list(
+      fines_rec(UF = state, "Valor do Auto" = "1.000", "Valor (Base) da Parcela" = "1.500", "Valor Pago" = "2.000"),
+      fines_rec(UF = state, "Valor do Auto" = "13.000", "Valor (Base) da Parcela" = "2.500", "Valor Pago" = "")
+    ))
+  }
+  got <- load_fines("collected_fines", states = "AC", language = "eng", files = round_values)$result
+  expect_equal(got$penalty_value, c(1000, 13000))
+  expect_equal(got$base_installment_value, c(1500, 2500))
+  expect_equal(got$value_paid, c(2000, NA))
+
+  # what the reader guards against: fread() on its own types such a column as a number, and 1.000 is 1
+  f <- withr::local_tempfile(fileext = ".csv")
+  writeBin(round_values("collected_fines", "AC"), f)
+  typed <- data.table::fread(f, encoding = "UTF-8")
+  expect_true(is.numeric(typed[["Valor do Auto"]]))
+  expect_equal(typed[["Valor do Auto"]], c(1, 13))
 })
 
 test_that("a name IBAMA spells the old way still gets its code through the 41 spelling fixes (Sao Luiz do Anuaa -> Sao Luiz, RR)", {
@@ -467,51 +529,114 @@ test_that("distributed_fines: 13 columns, the money in Brazilian numbers, the sa
   expect_equal(names(pt)[1:5], c("cod_municipio", "municipio", "uf", "data_penalidade", "no_ai"))
 })
 
-test_that("states: one download per state in the order asked, and `states = \"all\"` reads the 27 of ibama_states, each at its own url", {
+test_that("states: one download of the national zip whatever is asked, the states bound in the order asked, `states = \"all\"` the 27 of ibama_states", {
   got <- load_fines("collected_fines", states = c("RR", "AC"), language = "eng")
-  expect_equal(sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", got$paths), c("RR", "AC"))
+  expect_length(got$seen$path, 1)
+  expect_equal(got$seen$path, datasets_link(source = "ibama", dataset = "collected_fines", url = TRUE))
+  expect_match(got$seen$temp, "\\.zip$")
   expect_equal(got$result$state, c("RR", "RR", "AC", "AC"))
-  expect_true(all(grepl("^https://dadosabertos\\.ibama\\.gov\\.br/dados/SICAFI/[A-Z]{2}/Arrecadacao/arrecadacaobenstutelados\\.csv$", got$paths)))
 
   all <- load_fines("distributed_fines", language = "eng")
-  expect_equal(sub("^.*/SICAFI/([A-Z]{2})/.*$", "\\1", all$paths), ibama_states)
+  expect_length(all$seen$path, 1)
   expect_equal(nrow(all$result), 2 * 27)
-  expect_true(all(grepl("/Quantidade/multasDistribuidasBensTutelados\\.csv$", all$paths)))
+  expect_equal(unique(all$result$state), ibama_states)
 })
 
-test_that("raw data is the files as read, one table per state, named by state; the strings are marked UTF-8", {
+test_that("within a session the zip is downloaded once and serves calls for other states; the cache keeps the zip alone", {
+  withr::local_options(datazoom.amazonia.cache = TRUE)
+  datazoom.amazonia:::clear_download_cache()
+  withr::defer(datazoom.amazonia:::clear_download_cache())
+  zips <- list(collected = fines_zip("collected_fines"), distributed = fines_zip("distributed_fines"))
+  seen <- mock_zip_download(function(path) if (grepl("ARRECADACAO", path)) zips$collected else zips$distributed)
+
+  a <- suppressMessages(load_ibama(dataset = "collected_fines", states = "AC"))
+  b <- suppressMessages(load_ibama(dataset = "collected_fines", states = c("RR", "SE")))
+  c <- suppressMessages(load_ibama(dataset = "collected_fines", states = "AC", raw_data = TRUE))
+  expect_length(seen$path, 1)
+  expect_equal(unique(a$state), "AC")
+  expect_equal(unique(b$state), c("RR", "SE"))
+  expect_named(c, "AC")
+  # nothing is unzipped next to the cached zip: 390 MB for collected_fines
+  expect_equal(list.files(dirname(seen$temp[1]), recursive = TRUE), basename(seen$temp[1]))
+
+  suppressMessages(load_ibama(dataset = "distributed_fines", states = "AC"))
+  suppressMessages(load_ibama(dataset = "distributed_fines", states = "RR"))
+  expect_length(seen$path, 2) # its own zip, once
+})
+
+test_that("with the cache off each call downloads the zip, once, for all its states", {
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  seen <- mock_zip_download(fines_zip("collected_fines"))
+  suppressMessages(load_ibama(dataset = "collected_fines", states = c("AC", "RR", "SE")))
+  expect_length(seen$path, 1)
+  suppressMessages(load_ibama(dataset = "collected_fines", states = "AC"))
+  expect_length(seen$path, 2)
+})
+
+test_that("the files extracted from the zip are removed once they are read, also when reading fails", {
+  leftovers <- function() list.files(tempdir(), pattern = "^ibama-fines-")
+  expect_length(leftovers(), 0)
+  load_fines("collected_fines", states = c("AC", "RR"))
+  expect_length(leftovers(), 0)
+
+  testthat::local_mocked_bindings(fread = function(...) stop("boom"), .package = "data.table")
+  expect_error(load_fines("collected_fines", states = "AC"), "boom")
+  expect_length(leftovers(), 0)
+})
+
+test_that("raw data is the files as read, one table per state, named by state; money as IBAMA writes it, the strings marked UTF-8", {
   got <- load_fines("collected_fines", states = c("AC", "RR"), raw_data = TRUE)$result
   expect_named(got, c("AC", "RR"))
   expect_equal(ncol(got$AC), 18)
   expect_true(all(c("Nº AI", "Município", "Última Atualização Relatório") %in% names(got$AC)))
+  # the BOM is not in the first column's name
+  expect_equal(names(got$AC)[1], "Nº AI")
+  # the money columns are text, IBAMA's Brazilian numbers as they are
+  expect_equal(got$AC[["Valor do Auto"]], c("1.185.000", "65.000"))
+  expect_equal(got$AC[["Valor (Base) da Parcela"]], c("5.588,04", "6"))
+  expect_true(is.character(got$AC[["Valor Pago"]]))
   # the accents are right and marked as UTF-8, so that they are the same in a session that is not UTF-8
   nome <- got$AC[["Nome ou Razão Social"]][1]
   expect_equal(nome, "SINÉZIO JOSÉ FALCÃO")
   expect_equal(Encoding(nome), "UTF-8")
 })
 
-test_that("the zips' format (a BOM, LF line ends) reads the same as the per-state files'", {
-  zipped <- function(dataset, state) fines_file(dataset, default_state_rows(state), crlf = FALSE, bom = TRUE)
-  a <- load_fines("collected_fines", states = "AC", language = "eng", files = zipped)$result
-  b <- load_fines("collected_fines", states = "AC", language = "eng")$result
-  expect_equal(a, b)
-  expect_false(any(grepl("\ufeff", names(a))))
+test_that("a state that is none of ibama_states stops before anything is downloaded", {
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  seen <- mock_zip_download(raw(0))
+  expect_error(load_ibama(dataset = "collected_fines", states = "XX"), "'XX' is not a state load_ibama() has", fixed = TRUE)
+  expect_error(load_ibama(dataset = "distributed_fines", states = c("AC", "ac")), "'ac' is not a state", fixed = TRUE)
+  expect_length(seen$path, 0)
 })
 
-test_that("Valor do Auto in the zips' format (text, Brazilian) is converted exactly; the legacy per-state files' decimal point is not -- a known bug (resolve_ibama.R, point 9)", {
-  brazilian <- function(dataset, state) {
-    fines_file(dataset, list(fines_rec(UF = state, "Valor do Auto" = "500"), fines_rec(UF = state, "Valor do Auto" = "5.588,04"), fines_rec(UF = state, "Valor do Auto" = "1.240,5")))
-  }
-  exact <- load_fines("collected_fines", states = "AC", language = "eng", files = brazilian)$result
-  expect_equal(exact$penalty_value, c(500, 5588.04, 1240.5))
+test_that("a links table that still points at the old per-state files stops with a message that says what to do", {
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  seen <- mock_zip_download(raw(0))
+  testthat::local_mocked_bindings(
+    dataset_url = function(...) "https://dadosabertos.ibama.gov.br/dados/SICAFI/$state$/Arrecadacao/arrecadacaobenstutelados.csv"
+  )
+  expect_error(
+    load_ibama(dataset = "collected_fines", states = "AC"),
+    "points at IBAMA's old per-state files",
+    fixed = TRUE
+  )
+  expect_error(load_ibama(dataset = "collected_fines", states = "AC"), "use_remote_manifest = FALSE", fixed = TRUE)
+  expect_length(seen$path, 0)
+})
 
-  # what the per-state collected_fines files carry today: fread() types the column numeric and the loader's
-  # gsub("[.]", "", ) drops the decimal point -- right for "500.0" (as.character() gives "500"), 100x for "5588.04"
-  legacy <- function(dataset, state) {
-    fines_file(dataset, list(fines_rec(UF = state, "Valor do Auto" = "500.0"), fines_rec(UF = state, "Valor do Auto" = "5588.04"), fines_rec(UF = state, "Valor do Auto" = "1240.5")))
-  }
-  wrong <- load_fines("collected_fines", states = "AC", language = "eng", files = legacy)$result
-  expect_equal(wrong$penalty_value, c(500, 558804, 12405)) # the true values are 500, 5588.04 and 1240.5
+test_that("a zip without the state's file, and a download that is no zip, stop with their own message", {
+  without_rr <- fines_zip("collected_fines", states = setdiff(ibama_states, "RR"))
+  expect_error(
+    load_fines("collected_fines", states = c("AC", "RR"), bytes = without_rr),
+    "IBAMA's zip has no arrecadacao_de_multas_ambientais_por_bens_tutelados_RR.csv (it has 26 files",
+    fixed = TRUE
+  )
+  expect_equal(unique(load_fines("collected_fines", states = "AC", bytes = without_rr)$result$state), "AC")
+  expect_error(
+    load_fines("collected_fines", states = "AC", bytes = charToRaw("<html><body>Service unavailable</body></html>")),
+    "IBAMA's download is not a zip file",
+    fixed = TRUE
+  )
 })
 
 test_that("a column the loader needs, missing, stops with a message that names it and what the file has", {

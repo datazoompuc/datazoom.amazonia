@@ -143,8 +143,8 @@ AVAILABLE_TIME_EXEMPT <- list(
   list(survey = "comex_dic", dataset = NA_character_), # dictionaries, no years
   list(survey = "aneel", dataset = "energy_enterprises_distributed"), # a current register, no years
   list(survey = "ibama", dataset = "embargoed_areas"), # one cumulative table, no time_period: see resolve_ibama.R
-  list(survey = "ibama", dataset = "collected_fines"), # no time_period; the dates need all 27 files (389 MB): resolve_ibama.R, point 11
-  list(survey = "ibama", dataset = "distributed_fines") # same, 148 MB
+  list(survey = "ibama", dataset = "collected_fines"), # no time_period; the years need the whole zip every run: resolve_ibama.R, point 11
+  list(survey = "ibama", dataset = "distributed_fines") # same
 )
 
 is_available_time_exempt <- function(survey, dataset) {

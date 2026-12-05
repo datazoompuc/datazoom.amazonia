@@ -4,12 +4,12 @@
 #'
 #' @param dataset A dataset name ("embargoed_areas", "distributed_fines", or "collected_fines")
 #' @inheritParams load_baci
-#' @param states A \code{string} specifying for which states to download the data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). Does not apply to the "embargoed_areas" dataset.
+#' @param states A \code{string} specifying for which states to return data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). The fines are published as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) whatever \code{states} is; \code{states} chooses which states are read from it. Does not apply to the "embargoed_areas" dataset.
 #' @param language A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.
 #'
 #' @return A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), unless \code{raw_data = TRUE}, which returns the table as IBAMA publishes it, with every column as text.
 #'
-#' @details \code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's per-state CSVs of fines, one file per state, bound together; their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}.
+#' @details \code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's open-data tables of fines, published as one zip with a CSV per state; the requested states are bound together, their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}. Until this version they were read from per-state files that IBAMA stopped updating in April 2026, and in which some penalty values of \code{"collected_fines"} came out 10 or 100 times too big.
 #'
 #' About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
 #'
@@ -93,20 +93,45 @@ load_ibama <- function(dataset,
   ## Download ##
   ##############
 
-  # Downloads each state separately
+  if (dataset == "embargoed_areas") {
+    dat <- param$states %>%
+      purrr::imap(
+        function(uf, iteration) {
+          base::message(paste0("Downloading ", uf, " (", iteration, " out of ", length(param$states), ")"))
 
-  dat <- param$states %>%
-    purrr::imap(
-      function(uf, iteration) {
-        base::message(paste0("Downloading ", uf, " (", iteration, " out of ", length(param$states), ")"))
-
-        external_download(
-          source = param$source,
-          dataset = param$dataset,
-          state = uf
-        )
-      }
-    )
+          external_download(
+            source = param$source,
+            dataset = param$dataset,
+            state = uf
+          )
+        }
+      )
+  } else {
+    # The fines are one national zip with a CSV per state: it is downloaded once (the session
+    # cache serves later calls, whatever their states) and only the requested states are read.
+    unknown <- setdiff(param$states, ibama_states)
+    if (length(unknown) > 0) {
+      stop(
+        "'", paste(unknown, collapse = "', '"), "' is not a state load_ibama() has: use \"all\" or any of ",
+        paste(ibama_states, collapse = ", "), ".",
+        call. = FALSE
+      )
+    }
+    # A manifest from before this version (the one published on GitHub until it is merged) still
+    # has the per-state files, which this function no longer reads: say so rather than read one
+    if (grepl("$state$", dataset_url(param$source, param$dataset), fixed = TRUE)) {
+      stop(
+        "The links table points at IBAMA's old per-state files, which this version no longer reads. ",
+        "Set options(datazoom.amazonia.use_remote_manifest = FALSE) to use the table shipped with the package.",
+        call. = FALSE
+      )
+    }
+    base::message(paste0(
+      "Reading ", length(param$states), " state(s) from IBAMA's national file of ", param$dataset,
+      " (downloaded once per session)"
+    ))
+    dat <- external_download(source = param$source, dataset = param$dataset, state = param$states)
+  }
 
   names(dat) <- param$states
 
@@ -146,8 +171,8 @@ load_ibama <- function(dataset,
   # janitor::clean_names()): the six in ibama_fines_required are used by name below, and a
   # missing one used to stop with a message about subsetting columns that don't exist.
   # data_pagamento (collected_fines only) and every valor* column are optional; any other
-  # column is returned as it comes. resolve_ibama.R reads every state's header every run and
-  # keeps a copy of this list (as IBAMA's raw names) that a test holds equal to it.
+  # column is returned as it comes. resolve_ibama.R checks the header every run and keeps a
+  # copy of this list (as IBAMA's raw names) that a test holds equal to it.
   lacking <- setdiff(ibama_fines_required, names(dat))
   if (length(lacking) > 0) {
     stop(
@@ -235,14 +260,11 @@ load_ibama <- function(dataset,
 
   if (dataset %in% c("collected_fines", "distributed_fines")) {
     # FRAGILE: the valor* columns are converted as Brazilian numbers ("1.185.000", "15.002,7":
-    # the dots dropped, the comma made a point), after as.character() of whatever fread() typed
-    # them as. That is exact for the national zips IBAMA publishes now (text, Brazilian), but
-    # not for collected_fines' Valor do Auto in the per-state files the manifest still points
-    # at: a decimal POINT ("500.0", "5588.04"), which fread() types numeric, so that "500"
-    # is right and "5588.04" becomes 558804 (10x for one decimal, 100x for two: 43 of Acre's
-    # 2,891 autos, checked 2026-11-30). resolve_ibama.R (points 8-9) fails the row for it.
-    # The reader in external_download() therefore leaves the types to fread(): forcing text
-    # would make every value of that column 10x too big.
+    # the dots dropped, the comma made a point), which is what IBAMA's national zips write (all
+    # 5.5 million values, checked 2026-12-02). ibama_read_fines_zip() reads them as text, because
+    # fread() would type a column holding only values like "1.000" as a number and read it as 1.
+    # A decimal point would be misread ("5588.04" -> 558804, as in the per-state files read until
+    # this version): resolve_ibama.R checks the format every run.
     # Changing dates to date format
     dat <- dat %>%
       dplyr::mutate(
@@ -317,13 +339,15 @@ load_ibama <- function(dataset,
 
 # ---- collected_fines and distributed_fines --------------------------------------
 #
-# Per-state CSVs on dadosabertos.ibama.gov.br (the manifest's `$state$` urls). Checked live
-# 2026-11-30: ";"-delimited, UTF-8, no BOM, CRLF, the same header in all 27 states (18 columns
-# for collected_fines, 13 for distributed_fines), no column with a municipality code (only
-# the name, in capitals and without accents), so the join in load_ibama() is on names.
+# One national zip per dataset on IBAMA's open-data storage (the manifest's url), with a CSV
+# per state in it, named by the manifest's archive_file with `$state$` replaced by the state.
+# Checked live 2026-12-02: both zips regenerated that day, 27 CSVs each, ";"-delimited, UTF-8
+# with a BOM, LF, the same header in all 27 (18 columns for collected_fines, 13 for
+# distributed_fines), no column with a municipality code (only the name, in capitals and without
+# accents), so the join in load_ibama() is on names.
 
-# The 27 states `states = "all"` asks for, in the order the files are downloaded.
-# resolve_ibama.R checks the 27 files of each dataset every run, and keeps a copy of this
+# The 27 states `states = "all"` asks for, in the order they are read.
+# resolve_ibama.R checks that each has its CSV in the zip every run, and keeps a copy of this
 # vector (IBAMA_STATES) that a test holds equal to it.
 ibama_states <- c(
   "RO", "AC", "AM", "RR", "PA", "AP", "TO", "MA", "PI", "CE", "RN",
@@ -337,6 +361,42 @@ ibama_states <- c(
 ibama_fines_required <- c(
   "municipio", "uf", "data_auto", "tipo_auto", "valor_do_auto", "ultima_atualizacao_relatorio"
 )
+
+#' The requested states' tables of one of IBAMA's national fines zips, as a list named by state.
+#' `entry` is the manifest's archive_file: the name of a state's CSV in the zip, with `$state$`
+#' where the state goes. Only the requested states' files are extracted (the whole zip is about
+#' 390 MB unzipped), into a folder of their own that is removed once they are read.
+#' @noRd
+ibama_read_fines_zip <- function(zip, states, entry) {
+  listed <- tryCatch(utils::unzip(zip, list = TRUE)$Name, error = function(e) NULL, warning = function(w) NULL)
+  if (is.null(listed)) {
+    stop("IBAMA's download is not a zip file: the server may have answered with an error page. Try again.", call. = FALSE)
+  }
+  files <- vapply(states, function(state) sub("$state$", state, entry, fixed = TRUE), "")
+  absent <- setdiff(files, listed)
+  if (length(absent) > 0) {
+    stop(
+      "IBAMA's zip has no ", paste(absent, collapse = ", "), " (it has ", length(listed), " files, such as ",
+      paste(utils::head(listed, 3), collapse = ", "), "). Please report it at ",
+      "https://github.com/datazoompuc/datazoom.amazonia/issues.",
+      call. = FALSE
+    )
+  }
+
+  dir <- tempfile("ibama-fines-")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  utils::unzip(zip, files = unique(files), exdir = dir)
+
+  lapply(files, function(file) {
+    path <- file.path(dir, file)
+    # encoding: the files are UTF-8, and fread() only marks the strings so (unmarked, they would
+    # be read in the session's own encoding). The money columns are read as text (see the FRAGILE
+    # note in load_ibama()); fread() types the rest as it did for the per-state files.
+    money <- grep("^Valor", names(data.table::fread(path, nrows = 0, encoding = "UTF-8")), value = TRUE)
+    data.table::fread(path, encoding = "UTF-8", colClasses = list(character = money))
+  })
+}
 
 # ---- embargoed_areas -----------------------------------------------------------
 #

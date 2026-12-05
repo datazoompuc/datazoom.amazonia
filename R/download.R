@@ -887,7 +887,8 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
     ## Unzipping if the file is zipped
 
-    if (file_extension == ".zip") {
+    # not IBAMA's fines: only the requested states' files are extracted, by their reader below
+    if (file_extension == ".zip" && source != "ibama") {
       utils::unzip(temp, exdir = dir)
     }
 
@@ -953,6 +954,14 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
         stop("No shapefile found in the downloaded SIGMINE archive.")
       }
       dat <- purrr::quietly(sf::read_sf)(shp[1])$result
+    }
+    if (param$source == "ibama") {
+      # FRAGILE: collected_fines and distributed_fines, one national zip each with a CSV per state
+      # (checked live 2026-12-02). The manifest's archive_file names them ("..._$state$.csv");
+      # resolve_ibama.R checks every run that the zip has one for each of the 27 states. temp is
+      # the zip itself, which the session cache keeps, so a later call for other states reads them
+      # without downloading it again. param$state is the vector of states asked for.
+      dat <- ibama_read_fines_zip(temp, param$state, dataset_field(param$source, param$dataset, "archive_file"))
     }
     if (param$source == "baci") {
       # archive_file carries the same version stamp as the URL (e.g.
@@ -1034,23 +1043,11 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
     # load_ibama() (ibama_embargoed_areas(), R/ibama.R) converts what it needs, empty strings
     # to NA included: fread turns nothing into a missing value (na.strings = NULL; every field
     # is quoted today, so a "NA" is text either way, and this keeps it so if IBAMA stops quoting).
-    # collected_fines and distributed_fines are read by the next branch.
+    # (collected_fines and distributed_fines are zips, read above.)
     dat <- data.table::fread(
       temp,
       sep = ";", encoding = "UTF-8", colClasses = "character", na.strings = NULL, showProgress = FALSE
     )
-
-  } else if (param$source == "ibama") {
-    # FRAGILE: collected_fines and distributed_fines (the per-state CSVs): what the generic
-    # branch below does, plus encoding = "UTF-8". The files are UTF-8 (checked live 2026-11-30, in all 27
-    # states) and fread() only MARKS the encoding, it does not convert: unmarked, the strings
-    # are read in the session's native encoding, and in a session that is not UTF-8 (Windows R
-    # before 4.2, say) 4,107 of the 18,000 names in Acre's collected_fines came out garbled (an
-    # accented E read as two Windows-1252 characters); marked, all 18,000 are right (ASCII
-    # strings stay unmarked, so nothing else changes, and the municipality names are ASCII
-    # anyway). The types are still inferred, as before, and that is load-bearing: load_ibama()'s
-    # valor* conversion depends on how fread() types each column (see the FRAGILE note there).
-    dat <- data.table::fread(temp, encoding = "UTF-8")
 
   } else if (param$source == "ips") {
     # param$sheet carries the requested YEARS (see load_ips()), not raw tab
