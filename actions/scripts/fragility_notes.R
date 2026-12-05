@@ -107,6 +107,12 @@ FRAGILITY_SOURCES <- list(
   # tag of its own: the ones that concern it are in R/cempre.R.)
   list(changed_prefix = "cempre", r_path = file.path("R", "cempre.R"), label = "R/cempre.R", treat_fn = "load_cempre()"),
   list(changed_prefix = "cempre", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "sidra_download()"),
+  # ibama's embargoed_areas is treated by ibama_embargoed_areas() (R/ibama.R), after the CSV
+  # reader external_download() (R/download.R) has for it, so one row per file, as for terraclimate
+  # below. (collected_fines and distributed_fines share the prefix; their rows rarely change and
+  # the note is about the embargo table's columns.)
+  list(changed_prefix = "ibama", r_path = file.path("R", "ibama.R"), label = "R/ibama.R", treat_fn = "load_ibama()"),
+  list(changed_prefix = "ibama", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "external_download()"),
   # terraclimate's treatment code lives in two files: load_climate() (R/climate.R)
   # and the NCSS request external_download() builds (R/download.R). The loop in
   # build_manifest.R reads ONE file per row, so there is one row per file; a

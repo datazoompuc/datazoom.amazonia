@@ -2,7 +2,7 @@
 #
 # Where external_download() puts a download. With the cache off it used to be
 # the session's tempdir() itself, and the zip readers find their file by
-# pattern -- sigmine/ibama/aneel with recursive = TRUE, which also reaches the
+# pattern -- sigmine/deter/aneel with recursive = TRUE, which also reaches the
 # datazoom-cache/ dirs earlier cached calls left there. So a shapefile one
 # source extracted could be read back as another's. Offline: perform_download()
 # is mocked to hand over a small zipped shapefile per source.
@@ -27,7 +27,7 @@ test_that("with the cache off, a download never reads another source's extracted
   work <- withr::local_tempdir()
   zips <- list(
     sigmine = make_shp_zip(work, "sigmine_layer"),
-    ibama = make_shp_zip(work, "ibama_layer")
+    deter = make_shp_zip(work, "deter_layer")
   )
   testthat::local_mocked_bindings(
     perform_download = function(path, temp, download_method, source, ...) file.copy(zips[[source]], temp, overwrite = TRUE)
@@ -39,14 +39,15 @@ test_that("with the cache off, a download never reads another source's extracted
   })
   expect_equal(sig$origin, "sigmine_layer")
 
-  # then ibama with the cache off -- a recursive search of tempdir() found
-  # sigmine's .shp first ("datazoom-cache/..." sorts before "ibama_layer.shp")
+  # then deter with the cache off -- a recursive search of tempdir() found
+  # sigmine's .shp first ("datazoom-cache/..." sorts before "deter_layer.shp"). (ibama's
+  # embargoed_areas was this test's second source until 2026-11-28, when it became a CSV.)
   withr::with_options(list(datazoom.amazonia.cache = FALSE), {
-    iba <- external_download(source = "ibama", dataset = "embargoed_areas")
-    iba_again <- external_download(source = "ibama", dataset = "embargoed_areas")
+    det <- external_download(source = "deter", dataset = "deter_amz")
+    det_again <- external_download(source = "deter", dataset = "deter_amz")
   })
-  expect_equal(iba$origin, "ibama_layer")
-  expect_equal(iba_again$origin, "ibama_layer")
+  expect_equal(det$origin, "deter_layer")
+  expect_equal(det_again$origin, "deter_layer")
 })
 
 test_that("a download that can't be read is not cached, so the next call downloads again", {

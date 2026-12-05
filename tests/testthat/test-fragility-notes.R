@@ -68,6 +68,11 @@ tagged_sources <- list(
   # the label-derived column names and pivot); R/download.R's tags are the ones already counted
   # in its entry below.
   list(r_path = file.path(pkg_root, "R", "cempre.R"), label = "R/cempre.R", min_tags = 4),
+  # Added 2026-11-28 alongside ibama's two FRAGILITY_SOURCES rows: ibama.R has 3 (the embargo
+  # table's columns, read by IBAMA's own names; the fines' required columns; the fines' money
+  # conversion, which depends on how fread() types each column); R/download.R's tags are the ones
+  # already counted in its entry below (the CSV readers for embargoed_areas and the fines are two).
+  list(r_path = file.path(pkg_root, "R", "ibama.R"), label = "R/ibama.R", min_tags = 3),
   # Added 2026-10-31 alongside PEVS's three FRAGILITY_SOURCES rows: pevs.R has 3 (the
   # hardcoded SIDRA table ids, the label-derived column names and pivot range, the
   # variable ids each dataset names); R/download.R's tags are the ones already counted
