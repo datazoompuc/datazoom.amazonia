@@ -6,7 +6,7 @@
 #'
 #' @param dataset A dataset name ("degrad").
 #' @inheritParams load_baci
-#' @details Treated data are intersected with Legal Amazon municipalities in IBGE's equal-area Albers projection. The returned treated geometry remains in that projection; its coordinates and apparent shape differ from the source, while area is preserved. The full source polygon area is calculated before the cut and returned as \code{source_area_m2}; it repeats for each municipality reached and is not additive. \code{intersection_area_m2} measures the piece inside a municipality, and the existing \code{area} column keeps that same clipped-area meaning. Because source files do not supply a stable polygon key, \code{source_feature_id} (or \code{id_poligono_fonte} in Portuguese) is generated from the edition year and row position; it is only stable while the source file and its row order remain unchanged. Fragments for a source feature within the same municipality are unioned into one row. Features without a positive-area municipal match are retained with missing municipality codes.
+#' @details Treated data are intersected with Legal Amazon municipalities in IBGE's equal-area Albers projection. The returned treated geometry remains in that projection; its coordinates and apparent shape differ from the source, while area is preserved. The full source polygon area is calculated before the cut and returned as \code{source_area_m2} (a plain number, in square metres, like \code{intersection_area_m2}); it repeats for each municipality reached and is not additive. \code{intersection_area_m2} measures the piece inside a municipality, and the existing \code{area} column keeps that same clipped-area meaning. Because source files do not supply a stable polygon key, \code{source_feature_id} (or \code{id_poligono_fonte} in Portuguese) is generated from the edition year and row position; it is only stable while the source file and its row order remain unchanged. A polygon and a municipality make exactly one row: when the cut leaves several separate parts inside a municipality, they are kept together as one multi-part geometry. Features without a positive-area municipal match are retained with missing municipality codes.
 #' @return A list of raw spatial layers when \code{raw_data = TRUE}, or an \code{sf} object when \code{raw_data = FALSE}. Treated output has one row per source polygon and municipality with positive-area overlap. \code{source_area_m2} (or \code{area_fonte_m2}) is the full polygon area, repeated across municipalities and therefore not additive; \code{intersection_area_m2} (or \code{area_intersecao_m2}, and the legacy \code{area} column) measures the part inside that municipality. The generated source feature identifier groups fragments from the same source row within the requested download; it is not a permanent source identifier.
 #'
 #'
@@ -33,6 +33,7 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
   areameters <- areametros <- class_name <- classe <- cod_municipio <- NULL
   code_muni <- code_state <- codigouf <- geometry <- julday <- linkcolumn <- NULL
   municipality_code <- name_muni <- name_region <- name_state <- nome <- NULL
+  source_feature_id <- source_area_m2 <- intersection_area_m2 <- NULL
   pathrow <- code_region <- scene_id <- sigla <- uf <- view_date <- year <- NULL
   geo_amazon <- NULL
 
@@ -222,21 +223,30 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
   sf::st_geometry(dat) <- dat$geometry
   sf::st_geometry(geo_amazon) <- geo_amazon$geom
 
-  # The source polygon is split at municipal borders. Keep its complete area
-  # separately, then union fragments by source feature and municipality so
-  # there is one row for each pair.
-  dat <- degrad_municipality_intersection(dat, geo_amazon)
+  # The source polygon is split at municipal borders. Its complete area is
+  # measured first, in the equal-area CRS, and kept on every row: it repeats
+  # for each municipality the polygon reaches and is not additive.
+  dat$source_area_m2 <- as.numeric(sf::st_area(dat))
 
-  dat <- dat %>%
-    dplyr::select(
-      -name_muni, -abbrev_state, -name_state,
-      -code_region, -name_region
-    )
+  # FRAGILE: source_feature_id (the year and the row's position in that
+  # year's file, set in harmonize_degrad_year_crs() above) is what tells which
+  # output rows are pieces of one source polygon -- the raw DEGRAD shapefiles
+  # carry no stable scar id. It is only reproducible while INPE keeps the same
+  # files in the same row order; DEGRAD was discontinued in 2016, so that is
+  # expected but not checked here. Count polygons with this id, never rows: a
+  # polygon reaching two municipalities is two rows, and one reaching no Legal
+  # Amazon municipality is kept as one row with a missing municipality code.
+  dat <- municipal_overlay(dat, geo_amazon, id_column = "source_feature_id")
+
+  # `area` is the column this function has always returned: the area of the
+  # piece inside the municipality, as a units object.
+  dat$area <- units::set_units(dat$intersection_area_m2, "m^2")
 
   dat <- dat %>%
     dplyr::select(
       year, linkcolumn, scene_id, code_state, code_muni,
-      class_name, pathrow, area, view_date, julday, geometry
+      class_name, pathrow, area, source_feature_id, source_area_m2,
+      intersection_area_m2, view_date, julday, geometry
     )
 
   #################
@@ -252,7 +262,6 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
         id_poligono_fonte = source_feature_id,
         area_fonte_m2 = source_area_m2,
         area_intersecao_m2 = intersection_area_m2,
-        numero_fragmentos_intersecao = intersection_fragment_count,
         data = view_date, julday, geometry
       ) %>%
       dplyr::arrange(ano, cod_municipio, classe)
@@ -264,7 +273,6 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
         state_code = code_state, municipality_code = code_muni,
         class_name, pathrow, area, source_feature_id,
         source_area_m2, intersection_area_m2,
-        intersection_fragment_count,
         date = view_date, julday, geometry
       ) %>%
       dplyr::arrange(year, municipality_code, class_name)
@@ -275,59 +283,4 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
   ####################
 
   return(dat_mod)
-}
-
-# Overlay DEGRAD source polygons with Legal Amazon municipalities and return
-# one record per source-feature/municipality pair. The generated source key
-# is only stable for the same source file and row order.
-degrad_municipality_intersection <- function(polygons, municipalities) {
-  municipality_columns <- c(
-    "code_muni", "name_muni", "code_state", "abbrev_state", "name_state",
-    "code_region", "name_region"
-  )
-  if (is.na(sf::st_crs(polygons)) || is.na(sf::st_crs(municipalities))) {
-    stop("Both DEGRAD and municipal geometries must have a defined CRS.", call. = FALSE)
-  }
-
-  polygons$source_area_m2 <- sf::st_area(polygons$geometry)
-  sf::st_geometry(polygons) <- polygons$geometry
-  intersections <- suppressWarnings(sf::st_intersection(
-    polygons,
-    municipalities[, municipality_columns]
-  ))
-  intersections$intersection_area_m2 <- sf::st_area(intersections)
-  intersections <- intersections[
-    !is.na(intersections$intersection_area_m2) &
-      intersections$intersection_area_m2 > units::set_units(0, "m^2"),
-  ]
-  intersections$intersection_fragment_count <- integer(nrow(intersections))
-  intersections$area <- intersections$intersection_area_m2
-
-  if (nrow(intersections)) {
-    pair_key <- paste(intersections$source_feature_id, intersections$code_muni, sep = "\034")
-    groups <- split(seq_len(nrow(intersections)), factor(pair_key, levels = unique(pair_key)))
-    intersections <- lapply(groups, function(ix) {
-      feature <- intersections[ix[1], ]
-      sf::st_geometry(feature) <- sf::st_union(sf::st_geometry(intersections[ix, ]))
-      feature$intersection_fragment_count <- length(ix)
-      feature$intersection_area_m2 <- sf::st_area(feature)
-      feature$area <- feature$intersection_area_m2
-      feature
-    })
-    intersections <- do.call(rbind, intersections)
-  }
-
-  matched <- unique(intersections$source_feature_id)
-  unmatched <- polygons[!polygons$source_feature_id %in% matched, ]
-  if (nrow(unmatched)) {
-    for (column in municipality_columns) {
-      unmatched[[column]] <- municipalities[[column]][NA_integer_]
-    }
-    unmatched$intersection_area_m2 <- units::set_units(rep(NA_real_, nrow(unmatched)), "m^2")
-    unmatched$intersection_fragment_count <- 0L
-    unmatched$area <- unmatched$intersection_area_m2
-    intersections <- rbind(intersections, unmatched)
-  }
-
-  intersections
 }

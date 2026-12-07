@@ -1,83 +1,56 @@
+# Municipality-level SIGMINE: one row per process-municipality pair, without
+# geometry. The overlay itself is the package's shared municipal_overlay()
+# (R/municipal_overlay.R); what is specific to SIGMINE is that a process can
+# come as several polygons, which are merged into one geometry first.
 sigmine_municipality_intersection <- function(polygons, municipalities) {
   if (is.na(sf::st_crs(polygons))) {
     stop("The SIGMINE polygons do not have a defined CRS.", call. = FALSE)
   }
-  if (is.na(sf::st_crs(municipalities))) {
-    stop("The municipal layer does not have a defined CRS.", call. = FALSE)
+
+  # FRAGILE: the union below needs valid, projected geometries, so the ANM
+  # polygons are projected to IBGE's Albers equal-area CRS (a hand-transcribed
+  # proj4 string, see municipal_overlay_crs()) and repaired with
+  # st_make_valid() before anything else. Some ANM polygons are invalid as
+  # published; if a future file carries one that st_make_valid() cannot
+  # repair, the union or the overlay stops with a GEOS TopologyException.
+  polygons <- municipal_overlay_prepare(polygons)
+
+  # A process may have several source polygons. They are merged before the
+  # overlay, so that a process-municipality pair is one row and overlapping
+  # polygons of one process are not counted twice in the intersection area.
+  # Processes with no number are kept apart, one per source row.
+  key <- as.character(polygons$processo)
+  missing_key <- is.na(key) | !nzchar(key)
+  key[missing_key] <- paste0(".source_row_", which(missing_key))
+  keys <- unique(key)
+  group <- match(key, keys)
+
+  processes <- polygons[!duplicated(key), ]
+  processes$.process_key <- keys
+  processes$source_polygon_count <- tabulate(group, nbins = length(keys))
+
+  # Source area of the process: the sum over its polygons, missing only when
+  # every polygon's area is missing.
+  known <- !is.na(polygons$area_m2)
+  area_sum <- as.numeric(rowsum(ifelse(known, polygons$area_m2, 0), group, reorder = TRUE))
+  area_sum[as.numeric(rowsum(as.integer(known), group, reorder = TRUE)) == 0] <- NA_real_
+  processes$area_m2 <- area_sum
+
+  # Only the processes that do have more than one polygon need a union (under
+  # 2% of them in the ANM files).
+  multi <- which(processes$source_polygon_count > 1)
+  if (length(multi)) {
+    source_geometry <- sf::st_geometry(polygons)
+    rows <- split(seq_along(group), group)[as.character(multi)]
+    merged <- lapply(rows, function(ix) sf::st_union(source_geometry[ix])[[1]])
+    process_geometry <- sf::st_geometry(processes)
+    process_geometry[multi] <- sf::st_sfc(merged, crs = sf::st_crs(processes))
+    sf::st_geometry(processes) <- process_geometry
   }
 
-  polygons <- polygons %>%
-    sf::st_zm(drop = TRUE, what = "ZM") %>%
-    sf::st_make_valid()
-  municipalities <- sf::st_make_valid(municipalities)
+  result <- municipal_overlay(processes, municipalities, id_column = ".process_key")
 
-  # FRAGILE: hand-transcribed IBGE Albers equal-area proj4 string (GRS80,
-  # central meridian -54, standard parallels -2/-22) used instead of a named
-  # EPSG code; nothing here re-checks it against a live IBGE source, and the
-  # same string is repeated in the other municipal overlays (R/deter.R,
-  # R/degrad.R, R/prodes.R).
-  operation_crs <- sf::st_crs(
-    "+proj=aea +lat_1=-2 +lat_2=-22 +lat_0=-12 +lon_0=-54 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
-  )
-  polygons <- sf::st_transform(polygons, operation_crs)
-  municipalities <- sf::st_transform(municipalities, operation_crs)
-
-  # A process may have multiple source polygons. Union them before overlay so
-  # a process-municipality pair is represented once and overlaps are not
-  # counted twice in the geometric intersection area.
-  process_id <- as.character(polygons$processo)
-  group_id <- process_id
-  missing_id <- is.na(group_id) | !nzchar(group_id)
-  group_id[missing_id] <- paste0(".source_row_", which(missing_id))
-  groups <- split(seq_len(nrow(polygons)), factor(group_id, levels = unique(group_id)))
-
-  processes <- lapply(groups, function(ix) {
-    process <- polygons[ix[1], ]
-    process$area_m2 <- if (all(is.na(polygons$area_m2[ix]))) {
-      NA_real_
-    } else {
-      sum(polygons$area_m2[ix], na.rm = TRUE)
-    }
-    process$source_polygon_count <- length(ix)
-    sf::st_geometry(process) <- sf::st_union(sf::st_geometry(polygons[ix, ]))
-    process
-  })
-  processes <- do.call(rbind, processes)
-  processes$.process_key <- names(groups)
-
-  municipality_columns <- c(
-    "code_muni", "name_muni", "code_state", "abbrev_state",
-    "name_state", "code_region", "name_region"
-  )
-  missing_municipality_columns <- setdiff(municipality_columns, names(municipalities))
-  if (length(missing_municipality_columns)) {
-    stop(
-      "The municipal layer is missing required columns: ",
-      paste(missing_municipality_columns, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
-  intersections <- suppressWarnings(sf::st_intersection(
-    processes,
-    municipalities[, municipality_columns]
-  ))
-  intersections$intersection_area_m2 <- as.numeric(sf::st_area(intersections))
-  intersections <- intersections[intersections$intersection_area_m2 > 0, ]
-
-  # Keep processes with no positive-area match, as the previous output did,
-  # but make the missing municipality explicit.
-  matched <- unique(intersections$.process_key)
-  unmatched <- processes[!processes$.process_key %in% matched, ]
-  if (nrow(unmatched)) {
-    for (column in municipality_columns) {
-      unmatched[[column]] <- municipalities[[column]][NA_integer_]
-    }
-    unmatched$intersection_area_m2 <- NA_real_
-    intersections <- rbind(intersections, unmatched)
-  }
-
-  result <- sf::st_drop_geometry(intersections)
+  result <- sf::st_drop_geometry(result)
   result$.process_key <- NULL
   if ("uf" %in% names(result)) result$uf <- NULL
   result
