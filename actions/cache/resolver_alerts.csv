@@ -1,7 +1,7 @@
 source,item_key,dataset,geo_level,verdict,reason,checked_at
 prodes,20260408,(all),,pass,,2026-10-19T10:36:17Z
-prodes,20261019,(all),,pass,,2026-11-09T13:46:05Z
-epe,consumer/industrial_energy_consumption,consumer/industrial_energy_consumption,,pass,,2026-11-09T13:42:56Z
-epe,national_energy_balance,national_energy_balance,,pass,,2026-11-09T13:42:56Z
-epe,energy_state_panel,energy_state_panel,,pass,,2026-11-09T13:42:56Z
-ips,2023_dc7f4721ef,(all),,pass,,2026-11-09T13:42:58Z
+prodes,20261019,(all),,pass,,2026-12-07T16:47:56Z
+epe,consumer/industrial_energy_consumption,consumer/industrial_energy_consumption,,pass,,2026-12-07T16:46:44Z
+epe,national_energy_balance,national_energy_balance,,pass,,2026-12-07T16:46:44Z
+epe,energy_state_panel,energy_state_panel,,pass,,2026-12-07T16:46:44Z
+ips,2023_dc7f4721ef,(all),,pass,,2026-12-07T16:46:45Z
