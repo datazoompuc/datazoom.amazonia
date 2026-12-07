@@ -899,10 +899,10 @@ existing `area` field remains an alias for `intersection_area_m2`.
 
 The source shapefiles do not provide a stable polygon identifier.
 `source_feature_id` is generated from the edition year and row position
-and is dependable only for the same source-file version and row order.
-If one source polygon creates multiple intersection fragments in the
-same municipality, those fragments are united;
-`intersection_fragment_count` records how many were combined.
+and is dependable only for the same source-file version and row order. A
+polygon and a municipality make exactly one row: when the cut leaves
+several separate parts inside a municipality, they stay together as one
+multi-part geometry.
 
 **Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000
 (EPSG:4674), then reprojects the polygons and municipal boundaries to
