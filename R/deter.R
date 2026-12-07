@@ -201,6 +201,13 @@ load_deter <- function(dataset, raw_data = FALSE,
   sf::st_geometry(dat) <- dat$geometry
   sf::st_geometry(geo_br) <- geo_br$geom
 
+  # Only the municipality fields returned below take part in the overlay.
+  # The unmatched alerts appended after it are given exactly these fields, so
+  # both tables have the same columns for rbind(); with the full municipal
+  # layer the overlay carried extra columns and that rbind() failed.
+  municipality_columns <- c("name_muni", "code_muni", "abbrev_state")
+  geo_br <- geo_br[, municipality_columns]
+
   # FRAGILE: sf::st_intersection() against municipality polygons can split
   # a single DETER alert into more than one output row whenever that
   # alert's polygon straddles a municipality boundary -- id_alerta (set
@@ -229,9 +236,9 @@ load_deter <- function(dataset, raw_data = FALSE,
   matched_alerts <- unique(intersections$id_alerta)
   unmatched <- dat[!dat$id_alerta %in% matched_alerts, ]
   if (nrow(unmatched)) {
-    unmatched$name_muni <- geo_br$name_muni[NA_integer_]
-    unmatched$code_muni <- geo_br$code_muni[NA_integer_]
-    unmatched$abbrev_state <- geo_br$abbrev_state[NA_integer_]
+    for (column in municipality_columns) {
+      unmatched[[column]] <- geo_br[[column]][NA_integer_]
+    }
     unmatched$area <- units::set_units(rep(NA_real_, nrow(unmatched)), "m^2")
     intersections <- rbind(intersections, unmatched)
   }
