@@ -240,7 +240,9 @@ with every municipality where its geometry has a positive-area intersection:
 
 1. The polygons are made valid and their Z/M dimensions are dropped.
 2. Both the mining polygons and the municipal boundaries (the package's
-   internal `geo_municipalities` layer) are projected to an equal-area
+   internal `geo_municipalities` layer: IBGE's 2020 mesh, simplified so
+   that neighbouring municipalities share one boundary line and do not
+   overlap) are projected to an equal-area
    Albers conic projection (SIRGAS 2000 / Brazil Albers,
    [EPSG:10857](https://epsg.io/10857)): standard parallels 2°S and
    22°S, central meridian 54°W, latitude of origin 12°S, false easting
@@ -253,6 +255,8 @@ with every municipality where its geometry has a positive-area intersection:
    boundary by itself does not create a process-municipality row.
 5. The area of each resulting piece is measured in square meters as
    `intersection_area_m2`.
+   The area of the whole process geometry, before the cut, is
+   `source_area_m2`; it repeats in every municipality the process reaches.
 
 The projection follows IBGE's recommendation for area calculations (equal-area
 Albers projection, standard parallels 2°S and 22°S, origin at 12°S and

@@ -60,7 +60,9 @@ This package enhances the raw DEGRAD data by:
 - Returning both the complete polygon area and the area of its piece inside each municipality
 - Keeping unmatched source polygons with missing municipality codes
 
-**Area fields**: `source_area_m2` is calculated from the complete source polygon before the municipal cut. It is repeated for every municipality reached, so values across municipal rows are **not additive**. `intersection_area_m2` measures the part inside that municipality. The existing `area` field remains an alias for `intersection_area_m2`.
+The package's municipal mesh is IBGE's 2020 mesh (from `geobr`), simplified so that neighbouring municipalities keep sharing one boundary line and do not overlap.
+
+**Area fields**: `source_area_m2` is measured on the complete source polygon before the municipal cut. It is repeated for every municipality reached, so values across municipal rows are **not additive**. `intersection_area_m2` measures the part inside that municipality. The existing `area` field remains an alias for `intersection_area_m2`.
 
 The source shapefiles do not provide a stable polygon identifier. `source_feature_id` is generated from the edition year and row position and is dependable only for the same source-file version and row order. A polygon and a municipality make exactly one row: when the cut leaves several separate parts inside a municipality, they stay together as one multi-part geometry.
 

@@ -122,6 +122,8 @@ test_that("municipality level: crossing processes reach both municipalities and 
   expect_setequal(p1$municipality, c("Muni A", "Muni B"))
   expect_equal(p1$area_m2, c(7, 7) * 10000)
   expect_true(all(p1$intersection_area_m2 > 0))
+  expect_equal(length(unique(p1$source_area_m2)), 1)
+  expect_equal(sum(p1$intersection_area_m2), p1$source_area_m2[1], tolerance = 1e-6)
   expect_equal(p1$source_polygon_count, c(2, 2))
 })
 
@@ -151,5 +153,5 @@ test_that("municipality level, pt: column names", {
   out <- load_sigmine("sigmine_active", raw_data = FALSE, geo_level = "municipality", language = "pt")
 
   expect_true(all(c("cod_municipio", "municipio", "uf", "descricao_processo") %in% names(out)))
-  expect_true(all(c("area_intersecao_m2", "numero_poligonais_origem") %in% names(out)))
+  expect_true(all(c("area_fonte_m2", "area_intersecao_m2", "numero_poligonais_origem") %in% names(out)))
 })
