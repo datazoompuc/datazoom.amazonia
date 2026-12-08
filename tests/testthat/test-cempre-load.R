@@ -298,3 +298,33 @@ test_that("check_all_loads.R checks cempre in a year of each table, both declare
   closed_last <- cempre_closed_tables[[1]]$last_year
   expect_true(any(years <= closed_last) && any(years > closed_last))
 })
+
+# ---- a sector or a place with only NA values (#390) ---------------------------------------------
+
+test_that("a sector whose values are all NA (section T, 117888, is '-' in both tables) keeps its four columns, while an all-NA place is still dropped (#390)", {
+  testthat::local_mocked_bindings(
+    sidra_download = function(sidra_code, classific = "all", category = "all", year, geo_level) {
+      ans <- fake_cempre(sidra_code, year, geo_level, category)
+      cat_code <- as.character(unlist(category))
+      if (cat_code == "117888") ans$valor <- NA_real_
+      if (geo_level == "municipality") ans$valor[ans$municipio_codigo == "1100023"] <- NA_real_
+      ans
+    },
+    .package = "datazoom.amazonia"
+  )
+
+  out <- suppressWarnings(load_cempre(geo_level = "municipality", time_period = 2022, sectors = TRUE, language = "pt"))
+  expect_equal(out$geo_id, "1100015")
+  expect_equal(ncol(out), 2 + 22 * 4)
+  sec_t <- grep("_v117888_[1-4]$", names(out), value = TRUE)
+  expect_length(sec_t, 4)
+  for (col in sec_t) {
+    expect_true(is.numeric(out[[col]]), info = col)
+    expect_true(is.na(out[[col]]), info = col)
+    expect_equal(attr(out[[col]], "label"), "Servicos domesticos", info = col)
+  }
+
+  tot <- load_cempre(geo_level = "municipality", time_period = 2022, sectors = FALSE, language = "pt")
+  expect_equal(tot$geo_id, "1100015")
+  expect_equal(ncol(tot), 6)
+})

@@ -1,5 +1,7 @@
 # datazoom.amazonia (development version)
 
+  * Fixed: `load_cempre(sectors = TRUE)` returned 84 of the 88 expected sector-by-variable columns (#390). In both SIDRA tables the series spans (6449 and 9418), IBGE reports `"-"` across all four variables, years and territorial levels for CNAE 2.0 section T (`117888`, `"T Serviços domésticos"`), which `sidrar` parses as `NA`; filtering out `NA` values before pivoting dropped all four `*_v117888_{1,2,3,4}` columns. `load_cempre(sectors = TRUE)` now keeps all downloaded sector-by-variable columns through the pivot (filled with `NA` and labelled from the dictionary) and drops all-`NA` geographic rows afterwards, leaving existing values, row counts and `sectors = FALSE` output unchanged.
+
   * Added: `datasets_link()` now reports the process-filing year spans for `load_sigmine()`'s datasets (`1934-2026` for `"sigmine_active"` and `1935-2026` for `"sigmine_inactive"`). Because `load_sigmine()` takes no time argument, these are the years the mining processes were filed, not years a user can filter by.
 
   * Changed: `load_mapbiomas()` now stops with a clear error for the combinations whose source file MapBiomas no longer serves, instead of failing on the download: `"mapbiomas_transition"` at `geo_level = "municipality"` (no newer collection publishes municipality-level transitions; `"biome"` still works), `"mapbiomas_water"` at `geo_level = "state"` (`"municipality"` and `"biome"` still work), and `"mapbiomas_irrigation"` at every level.

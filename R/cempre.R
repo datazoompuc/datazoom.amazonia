@@ -46,7 +46,7 @@ load_cempre <- function(dataset = "cempre", raw_data = FALSE,
   sidra_code <- available_time <- legal_amazon <- municipio_codigo <- ano <- NULL
   ano_codigo <- classificacao_nacional_de_atividades_economicas_cnae_2_0_codigo <- NULL
   geo_id <- id_code <- nivel_territorial <- nivel_territorial_codigo <- valor <- NULL
-  variavel <- unidade_de_medida <- unidade_de_medida_codigo <- NULL
+  variavel <- variavel_codigo <- unidade_de_medida <- unidade_de_medida_codigo <- NULL
 
   #############################
   ## Define Basic Parameters ##
@@ -175,11 +175,6 @@ load_cempre <- function(dataset = "cempre", raw_data = FALSE,
     dplyr::select(-c(nivel_territorial_codigo, nivel_territorial, ano_codigo)) %>%
     dplyr::mutate(valor = as.numeric(valor))
 
-  ## Only Keep Valid Observations
-
-  dat <- dat %>%
-    dplyr::filter(!is.na(valor))
-
 
   if (geo_level == "country") {
     dat$geo_id <- dat$brasil
@@ -232,10 +227,11 @@ load_cempre <- function(dataset = "cempre", raw_data = FALSE,
       names_from = c(variavel, id_code),
       values_from = valor,
       names_sep = "_V",
-      values_fn = sum,
-      values_fill = NA
+      values_fn = function(x) if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE),
+      values_fill = NA_real_
     ) %>%
-    janitor::clean_names()
+    janitor::clean_names() %>%
+    dplyr::filter(dplyr::if_any(-c(ano, geo_id), ~ !is.na(.)))
 
   labelled <- function(x, label) {
     attr(x, "label") <- label
