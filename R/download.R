@@ -750,13 +750,6 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
   if (source == "deter") {
     file_extension <- ".zip"
   }
-  if (source == "ibama") {
-    if (dataset == "embargoed_areas") {
-      file_extension <- ".zip"
-    } else {
-      file_extension <- ".csv"
-    }
-  }
   if (source == "imazon") {
     file_extension <- ".rds"
   }
@@ -894,7 +887,8 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
     ## Unzipping if the file is zipped
 
-    if (file_extension == ".zip") {
+    # not IBAMA's fines: only the requested states' files are extracted, by their reader below
+    if (file_extension == ".zip" && source != "ibama") {
       utils::unzip(temp, exdir = dir)
     }
 
@@ -942,7 +936,7 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       # renamed package and this used to hard-fail at sf::read_sf(). Prefer
       # the committed name when it's actually there (keeps behavior
       # unchanged in the normal case); otherwise fall back to finding the
-      # one real .shp by pattern, same as the sigmine/ibama branches below.
+      # one real .shp by pattern, same as the sigmine branch below.
       shp_name <- dataset_field(param$source, param$dataset, "archive_file")
       shp_path <- file.path(dir, shp_name)
       if (!file.exists(shp_path)) {
@@ -962,9 +956,12 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       dat <- purrr::quietly(sf::read_sf)(shp[1])$result
     }
     if (param$source == "ibama") {
-      shp <- list.files(dir, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)
-      dat_sf <- sf::read_sf(shp[1], quiet = TRUE)
-      dat <- tibble::as_tibble(dat_sf)
+      # FRAGILE: collected_fines and distributed_fines, one national zip each with a CSV per state
+      # (checked live 2026-12-02). The manifest's archive_file names them ("..._$state$.csv");
+      # resolve_ibama.R checks every run that the zip has one for each of the 27 states. temp is
+      # the zip itself, which the session cache keeps, so a later call for other states reads them
+      # without downloading it again. param$state is the vector of states asked for.
+      dat <- ibama_read_fines_zip(temp, param$state, dataset_field(param$source, param$dataset, "archive_file"))
     }
     if (param$source == "baci") {
       # archive_file carries the same version stamp as the URL (e.g.
@@ -1034,6 +1031,23 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       # energy_enterprises_distributed above -- see that branch's comment.
       dat <- data.table::fread(temp, encoding = "UTF-8")
     }
+
+  } else if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+    # FRAGILE: IBAMA's open-data CSV of embargo terms (checked live 2026-11-28): UTF-8 with a
+    # BOM, ";"-delimited, every field quoted, 117 thousand rows of 51 columns, half of them
+    # with polygons as WKT of up to 1.4 MB. fread()'s defaults are wrong for it in a way that
+    # does not error: sep and the BOM are detected, but NUM_PROCESSO ("02013003599202667")
+    # becomes an integer64 without its leading zero for 107,736 of the rows,
+    # SOLICITACAO_RECURSO ("058823.2026") a number, and the strings carry no encoding
+    # (mojibake wherever the session is not UTF-8). So every column is read as text and
+    # load_ibama() (ibama_embargoed_areas(), R/ibama.R) converts what it needs, empty strings
+    # to NA included: fread turns nothing into a missing value (na.strings = NULL; every field
+    # is quoted today, so a "NA" is text either way, and this keeps it so if IBAMA stops quoting).
+    # (collected_fines and distributed_fines are zips, read above.)
+    dat <- data.table::fread(
+      temp,
+      sep = ";", encoding = "UTF-8", colClasses = "character", na.strings = NULL, showProgress = FALSE
+    )
 
   } else if (param$source == "ips") {
     # param$sheet carries the requested YEARS (see load_ips()), not raw tab
