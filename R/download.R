@@ -751,11 +751,7 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
     file_extension <- ".zip"
   }
   if (source == "ibama") {
-    if (dataset == "embargoed_areas") {
-      file_extension <- ".zip"
-    } else {
-      file_extension <- ".csv"
-    }
+    file_extension <- ".csv"
   }
   if (source == "imazon") {
     file_extension <- ".rds"
@@ -961,11 +957,6 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       }
       dat <- purrr::quietly(sf::read_sf)(shp[1])$result
     }
-    if (param$source == "ibama") {
-      shp <- list.files(dir, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)
-      dat_sf <- sf::read_sf(shp[1], quiet = TRUE)
-      dat <- tibble::as_tibble(dat_sf)
-    }
     if (param$source == "baci") {
       # archive_file carries the same version stamp as the URL (e.g.
       # "*$year$_V202601.csv"), so the two never drift apart -- as year can
@@ -986,37 +977,25 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       names(dat) <- param$year
     }
     if (param$source == "prodes") {
-      if (param$dataset == "deforestation_polygons") {
-        shp <- list.files(dir, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)
-        if (length(shp) != 1) {
-          stop(
-            "The PRODES vector archive must contain exactly one shapefile; found ",
-            length(shp), ".",
-            call. = FALSE
-          )
-        }
-        dat <- sf::read_sf(shp[[1]])
-      } else {
-        # The raster by its exact name (the manifest's layer_name, which
-        # resolve_prodes.R checks against the .tif inside the zip), never a
-        # pattern: `dir` used to be the session's tempdir() when the cache was
-        # off, where terra writes its own spat_*.tif temp rasters. "*.tif"
-        # picked one left over from an earlier call up as a 2nd layer carrying
-        # the same name, and load_prodes() failed with "Can't transform a data
-        # frame with duplicate names" (confirmed 2026-10-20 in a real session).
-        # A terra::tmpFiles(remove = TRUE) used to sit here to clear those; it
-        # didn't (Windows won't delete a file still held open) and it deleted
-        # the temp files behind the user's own unrelated SpatRasters -- removed.
-        file <- file.path(dir, paste0(dataset_meta(param$source, param$dataset, "layer_name"), ".tif"))
-        if (!file.exists(file)) {
-          stop(
-            "The PRODES download does not contain the expected raster '", basename(file),
-            "'. Found: ", paste(list.files(dir, pattern = "\\.tif$"), collapse = ", "),
-            call. = FALSE
-          )
-        }
-        dat <- terra::rast(file)
+      # The raster by its exact name (the manifest's layer_name, which
+      # resolve_prodes.R checks against the .tif inside the zip), never a
+      # pattern: `dir` used to be the session's tempdir() when the cache was
+      # off, where terra writes its own spat_*.tif temp rasters. "*.tif"
+      # picked one left over from an earlier call up as a 2nd layer carrying
+      # the same name, and load_prodes() failed with "Can't transform a data
+      # frame with duplicate names" (confirmed 2026-10-20 in a real session).
+      # A terra::tmpFiles(remove = TRUE) used to sit here to clear those; it
+      # didn't (Windows won't delete a file still held open) and it deleted
+      # the temp files behind the user's own unrelated SpatRasters -- removed.
+      file <- file.path(dir, paste0(dataset_meta(param$source, param$dataset, "layer_name"), ".tif"))
+      if (!file.exists(file)) {
+        stop(
+          "The PRODES download does not contain the expected raster '", basename(file),
+          "'. Found: ", paste(list.files(dir, pattern = "\\.tif$"), collapse = ", "),
+          call. = FALSE
+        )
       }
+      dat <- terra::rast(file)
     }
     if (param$source == "aneel") {
       # energy_enterprises_distributed is the one aneel dataset that's a real
@@ -1070,7 +1049,16 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
   } else {
     if (file_extension == ".csv") {
-      dat <- data.table::fread(temp)
+      if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+        dat <- data.table::fread(
+          temp,
+          sep = ";",
+          encoding = "UTF-8",
+          colClasses = list(character = c("COD_MUNICIPIO", "SEQ_TAD", "GEOM_AREA_EMBARGADA"))
+        )
+      } else {
+        dat <- data.table::fread(temp)
+      }
     }
     if (file_extension == ".txt") {
       dat <- readr::read_csv(temp)

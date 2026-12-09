@@ -191,7 +191,7 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
       available_time
     ),
     url = ifelse(
-      survey == "prodes" & dataset != "deforestation_polygons",
+      survey == "prodes",
       "https://terrabrasilis.dpi.inpe.br/download/dataset/legal-amz-prodes/raster/prodes_amazonia_legal_2025_v20261019.zip",
       url
     ),
@@ -242,7 +242,6 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     ),
     available_time = ifelse(survey == "comex", "1997-2026", available_time),
     available_time = dplyr::case_when(
-      survey == "prodes" & dataset == "deforestation_polygons" ~ "2008-2025",
       survey == "prodes" & dataset == "deforestation" ~ "2007-2025",
       survey == "prodes" & dataset == "residual_deforestation" ~ "2010-2025",
       survey == "prodes" ~ "2025",
@@ -310,6 +309,7 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     # mapbiomas_transition's available_time.
     url = dplyr::case_when(
       survey == "aneel" & dataset == "energy_generation" ~ "https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv",
+      survey == "ibama" & dataset == "embargoed_areas" ~ "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv",
       survey == "mapbiomas" & dataset %in% c(
         "mapbiomas_cover", "mapbiomas_mining", "mapbiomas_transition", "mapbiomas_water"
       ) ~ NA_character_,
@@ -318,16 +318,6 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     available_time = dplyr::case_when(
       survey == "mapbiomas" & dataset == "mapbiomas_transition" ~ NA_character_,
       TRUE ~ available_time
-    )
-  ) %>%
-  dplyr::bind_rows(
-    # Added for municipal feature-level overlays, using the current official
-    # annual increment vector archive (separate from the existing raster rows).
-    tibble::tibble(
-      survey = "prodes", dataset = "deforestation_polygons",
-      sidra_code = NA_character_, available_time = "2008-2025",
-      available_geo = "municipality",
-      url = "https://terrabrasilis.dpi.inpe.br/download/dataset/legal-amz-prodes/vector/yearly_deforestation_amazonia_legal_v20261016.zip"
     )
   )
 

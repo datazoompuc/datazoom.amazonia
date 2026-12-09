@@ -56,6 +56,7 @@ load_ibama <- function(dataset,
   deforested_area_amount <- embargoed_area_amount <- biome_type_code <- fiscal_action <- fiscal_order <- NULL
   infringement_description <- longitude <- latitude <- NULL
   dat_embarg <- dat_impres <- dat_ult_al <- cod_tipo_b <- des_infrac <- num_longit <- num_latitu <- NULL
+  code_muni_fonte <- muni_divergent <- NULL
 
   #############################
   ## Define Basic Parameters ##
@@ -67,6 +68,12 @@ load_ibama <- function(dataset,
   param$language <- language
   param$raw_data <- raw_data
   param$states <- states
+
+  if (dataset == "embargoed_areas" && !raw_data) {
+    if (!requireNamespace("sf", quietly = TRUE)) {
+      stop("Package \"sf\" must be installed to use `embargoed_areas`.", call. = FALSE)
+    }
+  }
 
   # check if dataset is valid
 
@@ -113,6 +120,157 @@ load_ibama <- function(dataset,
   ######################
   ## Data Engineering ##
   ######################
+
+  if (dataset == "embargoed_areas") {
+    dat <- dat %>%
+      dplyr::bind_rows() %>%
+      janitor::clean_names() %>%
+      dplyr::mutate(dplyr::across(dplyr::where(is.character), ~ dplyr::na_if(.x, "")))
+
+    for (col_dt in intersect(c("dat_embargo", "dat_impressao", "dat_ult_alter_geom"), names(dat))) {
+      date_col <- sub("^dat_", "data_", col_dt)
+      time_col <- sub("^dat_", "hora_", col_dt)
+      parts <- strsplit(as.character(dat[[col_dt]]), " ", fixed = TRUE)
+      dat[[date_col]] <- as.Date(vapply(parts, function(p) if (length(p) >= 1) p[1] else NA_character_, character(1)), format = "%Y-%m-%d")
+      dat[[time_col]] <- vapply(parts, function(p) if (length(p) >= 2) p[2] else NA_character_, character(1))
+    }
+
+    if ("qtd_area_embargada" %in% names(dat)) {
+      dat$qtd_area_embargada <- suppressWarnings(as.numeric(gsub(",", ".", as.character(dat$qtd_area_embargada), fixed = TRUE)))
+    }
+
+    dat$code_muni_fonte <- if ("cod_municipio" %in% names(dat)) {
+      suppressWarnings(as.numeric(dat$cod_municipio))
+    } else {
+      NA_real_
+    }
+    dat$ibama_row_id <- seq_len(nrow(dat))
+
+    munic <- external_download(source = "internal", dataset = "geo_municipalities")
+    muni_cols <- municipal_overlay_columns()
+    munic_lookup <- sf::st_drop_geometry(munic)[, muni_cols, drop = FALSE]
+
+    has_wkt <- if ("geom_area_embargada" %in% names(dat)) {
+      !is.na(dat$geom_area_embargada) & nzchar(trimws(dat$geom_area_embargada))
+    } else {
+      rep(FALSE, nrow(dat))
+    }
+
+    valid_idx <- integer(0)
+    valid_geoms <- list()
+    if (any(has_wkt)) {
+      cand_idx <- which(has_wkt)
+      for (k in seq_along(cand_idx)) {
+        i <- cand_idx[k]
+        g <- tryCatch({
+          sfc <- sf::st_as_sfc(dat$geom_area_embargada[i], crs = 4674)
+          sfc <- sf::st_make_valid(sfc)
+          if (length(sfc) == 1 && !sf::st_is_empty(sfc) && all(sf::st_is_valid(sfc))) sfc[[1]] else NULL
+        }, error = function(e) NULL)
+        if (!is.null(g)) {
+          valid_idx <- c(valid_idx, i)
+          valid_geoms[[length(valid_geoms) + 1L]] <- g
+        }
+      }
+    }
+
+    overlay_df <- NULL
+    if (length(valid_idx)) {
+      poly_sf <- sf::st_sf(
+        dat[valid_idx, , drop = FALSE],
+        geometry = sf::st_sfc(valid_geoms, crs = 4674)
+      )
+      overlay_df <- sf::st_drop_geometry(
+        municipal_overlay(polygons = poly_sf, municipalities = munic, id_column = "ibama_row_id")
+      )
+      unmatched_overlay <- is.na(overlay_df$code_muni) & !is.na(overlay_df$code_muni_fonte)
+      if (any(unmatched_overlay)) {
+        idx_m <- match(overlay_df$code_muni_fonte[unmatched_overlay], as.numeric(munic_lookup$code_muni))
+        for (col in muni_cols) {
+          overlay_df[[col]][unmatched_overlay] <- munic_lookup[[col]][idx_m]
+        }
+        overlay_df$code_muni[unmatched_overlay] <- overlay_df$code_muni_fonte[unmatched_overlay]
+      }
+    }
+
+    no_geom_idx <- setdiff(seq_len(nrow(dat)), valid_idx)
+    no_geom_df <- NULL
+    if (length(no_geom_idx)) {
+      no_geom_df <- dat[no_geom_idx, , drop = FALSE]
+      idx_m <- match(no_geom_df$code_muni_fonte, as.numeric(munic_lookup$code_muni))
+      for (col in muni_cols) {
+        no_geom_df[[col]] <- munic_lookup[[col]][idx_m]
+      }
+      no_geom_df$code_muni <- no_geom_df$code_muni_fonte
+      no_geom_df$source_area_m2 <- NA_real_
+      no_geom_df$intersection_area_m2 <- NA_real_
+      no_geom_df$is_sliver <- NA
+    }
+
+    dat <- dplyr::bind_rows(overlay_df, no_geom_df) %>%
+      dplyr::select(-dplyr::any_of(c("ibama_row_id", "geom_area_embargada"))) %>%
+      dplyr::left_join(
+        datazoom.amazonia::municipalities %>% dplyr::select(code_muni, legal_amazon),
+        by = "code_muni"
+      ) %>%
+      dplyr::mutate(
+        muni_divergent = !is.na(code_muni) & !is.na(code_muni_fonte) &
+          (as.numeric(code_muni) != as.numeric(code_muni_fonte))
+      ) %>%
+      tibble::as_tibble()
+
+    if (param$language == "pt") {
+      dat_mod <- dat %>%
+        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad"))) %>%
+        dplyr::rename(dplyr::any_of(c(
+          cod_municipio = "code_muni",
+          municipio = "name_muni",
+          cod_uf = "code_state",
+          uf = "abbrev_state",
+          nome_uf = "name_state",
+          cod_regiao = "code_region",
+          regiao = "name_region",
+          cod_municipio_fonte = "code_muni_fonte",
+          divergencia_municipio = "muni_divergent",
+          area_fonte_m2 = "source_area_m2",
+          area_intersecao_m2 = "intersection_area_m2",
+          e_lasca = "is_sliver",
+          amazonia_legal = "legal_amazon"
+        )))
+    } else {
+      dat_mod <- dat %>%
+        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad"))) %>%
+        dplyr::rename(dplyr::any_of(c(
+          municipality_code = "code_muni",
+          municipality = "name_muni",
+          state_code = "code_state",
+          state = "abbrev_state",
+          state_name = "name_state",
+          region_code = "code_region",
+          region = "name_region",
+          code_muni_source = "code_muni_fonte",
+          location_description = "des_localizacao",
+          embargoed_person_name = "nome_embargado",
+          embargoed_cpf_cnpj = "cpf_cnpj_embargado",
+          process_number = "num_processo",
+          tad_description = "des_tad",
+          embargo_date = "data_embargo",
+          embargo_time = "hora_embargo",
+          print_date = "data_impressao",
+          print_time = "hora_impressao",
+          last_geom_update_date = "data_ult_alter_geom",
+          last_geom_update_time = "hora_ult_alter_geom",
+          infringement_number = "num_auto_infracao",
+          embargoed_area_amount = "qtd_area_embargada",
+          fiscal_action = "cd_acao_fiscalizatoria",
+          fiscal_order = "ordem_fiscalizacao",
+          longitude = "num_longitude_tad",
+          latitude = "num_latitude_tad"
+        )))
+    }
+
+    return(dat_mod)
+  }
 
   if (dataset %in% c("collected_fines", "distributed_fines")) {
     dat <- dat %>%

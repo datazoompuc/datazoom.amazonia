@@ -43,13 +43,12 @@ municipal_overlay_columns <- function() {
 # FRAGILE: hand-transcribed proj4 string, not an EPSG code. EPSG:10857
 # ("SIRGAS 2000 / Brazil Albers", registered 2025-05-16) encodes the same
 # parameters but resolves to NA on PROJ 9.3.1 / sf 1.0.19; re-test before
-# switching. The string names no datum, so the input must already be in
-# SIRGAS 2000 (or WGS 84, equivalent at this precision) for the transform to
-# be exact: a source in another datum has to be transformed to EPSG:4674
-# first, as R/degrad.R does for the SAD69 years.
+# switching. `+towgs84=0,0,0` binds the SIRGAS 2000 / GRS80 datum so inputs
+# in other datums (e.g. SAD69) are transformed automatically instead of
+# shifting by 60-75 m.
 municipal_overlay_crs <- function() {
   sf::st_crs(
-    "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
+    "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs"
   )
 }
 
@@ -111,10 +110,28 @@ municipal_overlay <- function(polygons, municipalities, id_column) {
   # suppressWarnings(): st_intersection() always warns that attributes are
   # assumed to be constant over each geometry, which is the intent here.
   intersections <- suppressWarnings(sf::st_intersection(polygons, municipalities))
+  # Extract polygon components when boundary touches produce GEOMETRYCOLLECTION
+  # (mixing polygons with lines/points), keeping one row per polygon-municipality pair.
+  is_gc <- sf::st_geometry_type(intersections) == "GEOMETRYCOLLECTION"
+  if (any(is_gc)) {
+    gc_rows <- suppressWarnings(sf::st_collection_extract(intersections[is_gc, ], "POLYGON"))
+    if (nrow(gc_rows)) {
+      gc_rows <- stats::aggregate(
+        gc_rows[, setdiff(names(gc_rows), attr(gc_rows, "sf_column")), drop = FALSE],
+        by = list(.id = gc_rows[[id_column]], .muni = gc_rows$code_muni),
+        FUN = function(x) x[1]
+      )
+      gc_rows$.id <- NULL
+      gc_rows$.muni <- NULL
+    }
+    intersections <- rbind(intersections[!is_gc, ], gc_rows)
+  }
   intersections$intersection_area_m2 <- as.numeric(sf::st_area(intersections))
   intersections <- intersections[
     !is.na(intersections$intersection_area_m2) & intersections$intersection_area_m2 > 0,
   ]
+  intersections$is_sliver <- intersections$intersection_area_m2 < 1000 |
+    intersections$intersection_area_m2 < 0.001 * intersections$source_area_m2
 
   unmatched <- polygons[!polygons[[id_column]] %in% intersections[[id_column]], ]
   if (nrow(unmatched)) {
@@ -122,6 +139,7 @@ municipal_overlay <- function(polygons, municipalities, id_column) {
       unmatched[[column]] <- municipalities[[column]][NA_integer_]
     }
     unmatched$intersection_area_m2 <- NA_real_
+    unmatched$is_sliver <- NA
     intersections <- rbind(intersections, unmatched)
   }
 
@@ -159,6 +177,7 @@ municipal_fields_from_code <- function(pieces, municipalities, code_muni) {
 
   pieces$source_area_m2 <- NA_real_
   pieces$intersection_area_m2 <- as.numeric(sf::st_area(pieces))
+  pieces$is_sliver <- NA
 
   pieces
 }
