@@ -247,7 +247,7 @@ through improved methodology).
   - Correct for historical detection gaps
   - Full accounting of forest loss
 
-### **4. native_vegetation**
+### **3. native_vegetation**
 
 Remaining native forest and natural vegetation areas.
 
@@ -260,7 +260,7 @@ Remaining native forest and natural vegetation areas.
   - Identify conservation priority areas
   - Vegetation extent mapping
 
-### **5. hydrography**
+### **4. hydrography**
 
 Water bodies and hydrographic features.
 
@@ -272,7 +272,7 @@ Water bodies and hydrographic features.
   - Environmental impact assessment
   - Hydrology and water resource mapping
 
-### **6. non_forest**
+### **5. non_forest**
 
 Non-forest areas including savanna, grasslands, and other vegetation
 types.
@@ -286,7 +286,7 @@ types.
   - Natural vegetation assessment
   - Land-use classification
 
-### **7. clouds**
+### **6. clouds**
 
 Cloud cover in satellite imagery (data quality indicator).
 
