@@ -60,3 +60,22 @@ test_that("ips_match_sheets() accepts character year input (e.g. from manifest p
   sheet_names <- c("2023", "2018 ")
   expect_equal(ips_match_sheets(sheet_names, "2018"), ips_match_sheets(sheet_names, 2018))
 })
+
+test_that("load_ips() returns a tibble for both raw_data = TRUE and raw_data = FALSE (#389)", {
+  fake_sheet <- list(
+    tibble::tibble(
+      codigo_ibge = 1500107,
+      municipio = "Abaetetuba",
+      estado = "PA",
+      ips_amazonia_2021 = 55.2
+    )
+  )
+
+  testthat::local_mocked_bindings(
+    external_download = function(...) fake_sheet,
+    .package = "datazoom.amazonia"
+  )
+
+  expect_s3_class(load_ips(dataset = "all", raw_data = TRUE, time_period = 2021), "tbl_df")
+  expect_s3_class(load_ips(dataset = "all", raw_data = FALSE, time_period = 2021, language = "eng"), "tbl_df")
+})

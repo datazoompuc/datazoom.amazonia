@@ -279,3 +279,18 @@ test_that("energy_enterprises_distributed's dictionary translates dsc_modalidade
   )
   expect_false(any(dat$business_type_description == "Geracao na propria UC"))
 })
+
+test_that("load_aneel() returns a tibble (not data.table) when external_download() returns fread()'s data.table (#389)", {
+  testthat::local_mocked_bindings(
+    external_download = function(...) data.table::as.data.table(aneel_generation_fixture()),
+    .package = "datazoom.amazonia"
+  )
+
+  dat_clean <- load_aneel(dataset = "energy_generation", raw_data = FALSE, language = "eng")
+  expect_s3_class(dat_clean, "tbl_df")
+  expect_false(inherits(dat_clean, "data.table"))
+
+  dat_raw <- load_aneel(dataset = "energy_generation", raw_data = TRUE)
+  expect_s3_class(dat_raw, "tbl_df")
+  expect_false(inherits(dat_raw, "data.table"))
+})

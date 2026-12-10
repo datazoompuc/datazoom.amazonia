@@ -115,6 +115,8 @@ if (param$dataset == "energy_development_budget") {
     }
   }
 
+  dat <- tibble::as_tibble(dat)
+
   if (param$raw_data) {
     return(dat)
   }
@@ -434,5 +436,5 @@ if (param$dataset == "energy_development_budget") {
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }

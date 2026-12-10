@@ -132,6 +132,7 @@ load_sigmine <- function(dataset = "sigmine_active",
 
       a <- a_munic %>%
         sf::st_drop_geometry() %>%
+        tibble::as_tibble() %>%
         dplyr::select(-uf) # Remove a coluna uf nativa para evitar duplicidade com abbrev_state
     }
 
@@ -208,7 +209,8 @@ load_sigmine <- function(dataset = "sigmine_active",
         dplyr::distinct(processo, .keep_all = TRUE)
 
       a <- a_munic %>%
-        sf::st_drop_geometry()
+        sf::st_drop_geometry() %>%
+        tibble::as_tibble()
 
       # Remove a coluna 'uf' nativa (se existir) para evitar duplicidade com a vinda do IBGE ('abbrev_state')
       if ("uf" %in% names(a)) {

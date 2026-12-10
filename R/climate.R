@@ -198,7 +198,9 @@ load_climate <- function(dataset, raw_data = FALSE,
   map <- external_download(
     dataset = "geo_municipalities",
     source = "internal"
-  )
+  ) %>%
+    tibble::as_tibble() %>%
+    sf::st_as_sf()
 
   ## Filtering for Legal Amazon
 

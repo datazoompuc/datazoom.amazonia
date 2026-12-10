@@ -116,11 +116,9 @@ load_ips <- function(dataset = "all", raw_data = FALSE,
   )
 
   if (param$raw_data) {
-    # converting into a dataframe
-
-    colnames <- dat[[1]] %>% colnames()
-    dat <- dat %>% as.data.frame()
-    colnames(dat) <- colnames
+    dat <- dat %>%
+      dplyr::bind_rows() %>%
+      tibble::as_tibble()
 
     return(dat)
   }
@@ -382,7 +380,7 @@ load_ips <- function(dataset = "all", raw_data = FALSE,
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 #' Match requested IPS years to the workbook's own tab names.

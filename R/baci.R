@@ -61,7 +61,7 @@ load_baci <- function(dataset = "HS92", raw_data = FALSE, time_period,
   ## Return Raw Data
 
   if (param$raw_data) {
-    return(dat)
+    return(purrr::map(dat, tibble::as_tibble))
   }
 
   ######################

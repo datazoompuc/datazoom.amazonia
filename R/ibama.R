@@ -107,7 +107,7 @@ load_ibama <- function(dataset,
   ## Return Raw Data
 
   if (param$raw_data) {
-    return(dat)
+    return(purrr::map(dat, tibble::as_tibble))
   }
 
   ######################
