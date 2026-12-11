@@ -211,3 +211,45 @@ test_that("a rejected download is not cached: the retry downloads again", {
     expect_false(grepl("did not return a netCDF file", conditionMessage(err), fixed = TRUE))
   }
 })
+
+test_that("load_climate() returns an sf tibble (not data.table) for raw_data = TRUE and FALSE (#389)", {
+  skip_if_not_installed("terra")
+  clear_download_cache()
+
+  make_rast <- function() {
+    r <- terra::rast(
+      nrows = 2, ncols = 2,
+      xmin = -60, xmax = -59, ymin = -5, ymax = -4,
+      crs = "EPSG:4326", vals = c(25, 26, 27, 28), names = "tmax_1"
+    )
+    terra::time(r) <- as.Date("2020-01-01")
+    r
+  }
+
+  munic <- sf::st_sf(
+    code_muni = 1500107, name_muni = "Abaetetuba",
+    code_state = 15, abbrev_state = "PA",
+    geom = sf::st_sfc(
+      sf::st_polygon(list(rbind(c(-60, -5), c(-59, -5), c(-59, -4), c(-60, -4), c(-60, -5)))),
+      crs = 4674
+    )
+  )
+  class(munic) <- c("sf", "data.table", "data.frame")
+
+  testthat::local_mocked_bindings(
+    external_download = function(source, ...) {
+      if (source == "terraclimate") make_rast() else munic
+    },
+    .package = "datazoom.amazonia"
+  )
+
+  out_raw <- suppressMessages(load_climate(dataset = "max_temperature", time_period = 2020, raw_data = TRUE))
+  expect_s3_class(out_raw, "sf")
+  expect_s3_class(out_raw, "tbl_df")
+  expect_false(inherits(out_raw, "data.table"))
+
+  out_clean <- suppressMessages(load_climate(dataset = "max_temperature", time_period = 2020, raw_data = FALSE))
+  expect_s3_class(out_clean, "sf")
+  expect_s3_class(out_clean, "tbl_df")
+  expect_false(inherits(out_clean, "data.table"))
+})

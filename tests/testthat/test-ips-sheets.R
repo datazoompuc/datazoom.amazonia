@@ -61,13 +61,14 @@ test_that("ips_match_sheets() accepts character year input (e.g. from manifest p
   expect_equal(ips_match_sheets(sheet_names, "2018"), ips_match_sheets(sheet_names, 2018))
 })
 
-test_that("load_ips() returns a tibble for both raw_data = TRUE and raw_data = FALSE (#389)", {
+test_that("load_ips() returns a list of tibbles for raw_data = TRUE and a tibble for raw_data = FALSE (#389)", {
   fake_sheet <- list(
-    tibble::tibble(
+    data.frame(
       codigo_ibge = 1500107,
       municipio = "Abaetetuba",
       estado = "PA",
-      ips_amazonia_2021 = 55.2
+      ips_amazonia_2021 = 55.2,
+      stringsAsFactors = FALSE
     )
   )
 
@@ -76,6 +77,55 @@ test_that("load_ips() returns a tibble for both raw_data = TRUE and raw_data = F
     .package = "datazoom.amazonia"
   )
 
-  expect_s3_class(load_ips(dataset = "all", raw_data = TRUE, time_period = 2021), "tbl_df")
-  expect_s3_class(load_ips(dataset = "all", raw_data = FALSE, time_period = 2021, language = "eng"), "tbl_df")
+  raw_out <- load_ips(dataset = "all", raw_data = TRUE, time_period = 2021)
+  expect_type(raw_out, "list")
+  expect_named(raw_out, "2021")
+  expect_s3_class(raw_out[["2021"]], "tbl_df")
+  expect_false(inherits(raw_out[["2021"]], "data.table"))
+
+  clean_out <- load_ips(dataset = "all", raw_data = FALSE, time_period = 2021, language = "eng")
+  expect_s3_class(clean_out, "tbl_df")
+  expect_false(inherits(clean_out, "data.table"))
+})
+
+test_that("load_ips() with multiple years keeps raw sheets separate per year and stacks treated output (#389, #400)", {
+  fake_sheets <- list(
+    data.frame(
+      codigo_ibge = 1500107,
+      municipio = "Abaetetuba",
+      estado = "PA",
+      ips_amazonia_2018 = 50.1,
+      stringsAsFactors = FALSE
+    ),
+    data.frame(
+      codigo_ibge = 1500107,
+      municipio = "Abaetetuba",
+      estado = "PA",
+      ips_amazonia_2021 = 55.2,
+      stringsAsFactors = FALSE
+    )
+  )
+
+  testthat::local_mocked_bindings(
+    external_download = function(...) fake_sheets,
+    .package = "datazoom.amazonia"
+  )
+
+  raw_out <- load_ips(dataset = "all", raw_data = TRUE, time_period = c(2018, 2021))
+  expect_type(raw_out, "list")
+  expect_named(raw_out, c("2018", "2021"))
+  expect_s3_class(raw_out[["2018"]], "tbl_df")
+  expect_s3_class(raw_out[["2021"]], "tbl_df")
+  expect_true("ips_amazonia_2018" %in% names(raw_out[["2018"]]))
+  expect_false("ips_amazonia_2021" %in% names(raw_out[["2018"]]))
+  expect_true("ips_amazonia_2021" %in% names(raw_out[["2021"]]))
+  expect_false("ips_amazonia_2018" %in% names(raw_out[["2021"]]))
+  expect_false(anyNA(raw_out[["2018"]]$ips_amazonia_2018))
+  expect_false(anyNA(raw_out[["2021"]]$ips_amazonia_2021))
+
+  clean_out <- load_ips(dataset = "all", raw_data = FALSE, time_period = c(2018, 2021), language = "eng")
+  expect_s3_class(clean_out, "tbl_df")
+  expect_equal(nrow(clean_out), 2)
+  expect_equal(clean_out$year, c(2018, 2021))
+  expect_equal(clean_out$ips_amazon, c(50.1, 55.2))
 })
