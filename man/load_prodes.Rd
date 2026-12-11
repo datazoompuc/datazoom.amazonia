@@ -16,7 +16,7 @@ load_prodes(
 
 \item{raw_data}{A \code{boolean} setting the return of raw (\code{TRUE}) or processed (\code{FALSE}) data.}
 
-\item{time_period}{A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012.
+\item{time_period}{A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012. Note that the PRODES reference year runs from August of the previous year to July of the indicated year (not the calendar year), and that mapped annual increments differ from INPE's official PRODES rate (which adjusts for cloud cover; obscured deforestation appears in later years or in \code{residual_deforestation}).
 \itemize{
 \item Between 2007 - 2025 for dataset "deforestation". Deforestation for 2007 includes all cumulative deforestation up to 2007. For other years, deforestation is incremental
 \item Between 2010 - 2025 for dataset "residual_deforestation"

@@ -21,7 +21,27 @@ whichever vocabulary the source used for that biome.}
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{sf} object.
+An \code{sf} object with one row per alert and municipality.
+\code{intersection_area_m2} (and \code{area}, the same value as a
+\code{units} object) is the area of the alert inside that municipality;
+\code{source_area_m2} is the area of the whole alert, repeated for every
+municipality it reaches and therefore not additive. Both are measured on
+the geometry in IBGE's equal-area Albers projection, in square metres.
+
+The municipality comes from the source whenever the source provides it.
+\code{"deter_amz"} and \code{"deter_cerrado"} are published by INPE
+already cut by municipality, so the municipality is the one INPE declares
+and no spatial intersection is made. Those files do not tell which rows are
+parts of the same alert: \code{source_area_m2} is missing for them and
+\code{alert_id} identifies an alert-municipality part.
+\code{"deter_pantanal"} and \code{"deter_non_forest"} carry no
+municipality, so each alert is cut at the boundaries of the package's
+municipal mesh; \code{alert_id} identifies the alert, \code{source_uuid}
+keeps the source's own identifier, and an alert that reaches no
+municipality is kept once with missing municipality fields.
+
+Treated geometries are returned in the equal-area projection; raw output
+is returned as published.
 }
 \description{
 Loads data on changes in forest cover and vegetation detected by DETER,

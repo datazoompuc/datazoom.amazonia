@@ -3,7 +3,7 @@
 #' @description Loads data on deforestation in the Legal Amazon region.
 #'
 #' @param dataset A dataset name. Can be one of "deforestation", "residual_deforestation", "native_vegetation", "hydrography", "non_forest", or "clouds".
-#' @param time_period A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012.
+#' @param time_period A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012. Note that the PRODES reference year runs from August of the previous year to July of the indicated year (not the calendar year), and that mapped annual increments differ from INPE's official PRODES rate (which adjusts for cloud cover; obscured deforestation appears in later years or in \code{residual_deforestation}).
 #'    * Between 2007 - 2025 for dataset "deforestation". Deforestation for 2007 includes all cumulative deforestation up to 2007. For other years, deforestation is incremental
 #'    * Between 2010 - 2025 for dataset "residual_deforestation"
 #'    * Only 2025 for all other datasets
@@ -155,14 +155,15 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
     dataset = "geo_municipalities"
   )
 
-  # calculate area to join later
-
-  munic_areas <- munic %>%
+  amazon_codes <- datazoom.amazonia::municipalities$code_muni[
+    datazoom.amazonia::municipalities$legal_amazon == 1
+  ]
+  munic <- munic %>%
+    dplyr::filter(code_muni %in% amazon_codes) %>%
     dplyr::mutate(
       area_km2 = sf::st_area(.),
       area_km2 = units::set_units(area_km2, km^2)
-    ) %>%
-    sf::st_drop_geometry()
+    )
 
   # reading layers of the raster
 
@@ -193,37 +194,16 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
 
         message("Extracting pixel values\n")
 
-        counts <- terra::extract(
-          df * pixel_areas, # adds the number of marked pixels * the area
-          terra::vect(munic),
-          fun = sum,
+        counts <- raster_municipal_extract(
+          df * pixel_areas,
+          munic,
+          fun = "sum",
           weights = TRUE,
           na.rm = TRUE
-        )
-
-        # add year column
-        counts <- counts %>%
-          dplyr::mutate(year = year)
-
-        # combining with municipality areas
-
-        counts <- munic_areas %>%
-          dplyr::bind_cols(counts) %>%
-          dplyr::select(-ID)
-
-        # add km2 units
-
-        counts <- counts %>%
-          dplyr::mutate(dplyr::across(dplyr::all_of(layer), ~ units::set_units(., "km^2")))
-
-        # drop cities with no pixels
-
-        counts <- counts %>%
-          tidyr::drop_na(dplyr::all_of(layer))
-
-        # rename variable to match the dataset
-
-        counts <- counts %>%
+        ) %>%
+          dplyr::mutate(year = year) %>%
+          dplyr::mutate(dplyr::across(dplyr::all_of(layer), ~ units::set_units(., "km^2"))) %>%
+          tidyr::drop_na(dplyr::all_of(layer)) %>%
           dplyr::rename(!!paste(param$dataset, "km2", sep = "_") := !!rlang::sym(layer))
 
         # return data frame
@@ -235,17 +215,6 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
 
   dat <- dat %>%
     dplyr::bind_rows()
-
-  # remove exceding municipality
-  ## Passagem Franca (MA) is at 43.95o west, thus mistakenly included through the 44o west rule
-  # FRAGILE: a single hardcoded municipality name, matched by exact string.
-  # If IBGE's municipality boundaries shift, or another municipality edges
-  # over the same 44 degrees-west rule in a future geo_municipalities
-  # release, this filter neither catches the new case nor notices if
-  # "Passagem Franca" itself stops needing the exclusion -- no error either
-  # way, just a silently wrong municipality count.
-  dat <- dat %>%
-    dplyr::filter(name_muni != "Passagem Franca")
 
   ################################
   ## Harmonizing Variable Names ##

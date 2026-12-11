@@ -14,7 +14,27 @@
 #' whichever vocabulary the source used for that biome.
 #' @inheritParams load_baci
 #'
-#' @return A \code{sf} object.
+#' @return An \code{sf} object with one row per alert and municipality.
+#' \code{intersection_area_m2} (and \code{area}, the same value as a
+#' \code{units} object) is the area of the alert inside that municipality;
+#' \code{source_area_m2} is the area of the whole alert, repeated for every
+#' municipality it reaches and therefore not additive. Both are measured on
+#' the geometry in IBGE's equal-area Albers projection, in square metres.
+#'
+#' The municipality comes from the source whenever the source provides it.
+#' \code{"deter_amz"} and \code{"deter_cerrado"} are published by INPE
+#' already cut by municipality, so the municipality is the one INPE declares
+#' and no spatial intersection is made. Those files do not tell which rows are
+#' parts of the same alert: \code{source_area_m2} is missing for them and
+#' \code{alert_id} identifies an alert-municipality part.
+#' \code{"deter_pantanal"} and \code{"deter_non_forest"} carry no
+#' municipality, so each alert is cut at the boundaries of the package's
+#' municipal mesh; \code{alert_id} identifies the alert, \code{source_uuid}
+#' keeps the source's own identifier, and an alert that reaches no
+#' municipality is kept once with missing municipality fields.
+#'
+#' Treated geometries are returned in the equal-area projection; raw output
+#' is returned as published.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -56,6 +76,7 @@ load_deter <- function(dataset, raw_data = FALSE,
 
   .data <- view_date <- name_muni <- code_muni <- sensor <- satellite <- abbrev_state <- NULL
   uc <- classname <- path_row <- area <- quadrant <- geometry <- id_alerta <- NULL
+  source_area_m2 <- intersection_area_m2 <- NULL
 
   #############################
   ## Define Basic Parameters ##
@@ -111,6 +132,13 @@ load_deter <- function(dataset, raw_data = FALSE,
   if ("class_name" %in% names(dat) && !("classname" %in% names(dat))) {
     dat <- dplyr::rename(dat, classname = "class_name")
   }
+  if ("uuid" %in% names(dat)) {
+    dat <- dplyr::rename(dat, source_uuid = "uuid")
+  }
+
+  # Row number of the source file: identifies each source row in the output.
+  dat <- dat %>%
+    dplyr::mutate(id_alerta = dplyr::row_number())
 
   # Loading municipal map data
   geo_br <- external_download(
@@ -118,85 +146,60 @@ load_deter <- function(dataset, raw_data = FALSE,
     source = "internal"
   )
 
-  # Adding alert_id variable to preserve the information of which rows belong to the same alert
+  ################################
+  ## Municipality of each alert ##
+  ################################
 
-  dat <- dat %>%
-    dplyr::mutate(id_alerta = dplyr::row_number())
-
-  ###################
-  ## Harmonize CRS ##
-  ###################
-
-  # The crs that will be used to overlap maps below -- IBGE's own official
-  # equal-area projection for computing municipal/territorial areas
-  # ("Projecao Conica Equivalente de Albers, definida pelo IBGE"), confirmed
-  # 2026-10-08 against IBGE, "Malha Municipal Digital e Areas Territoriais
-  # 2024" (Notas metodologicas 01/2025, Rio de Janeiro, 2025), the Appendix B
-  # proj4 definition: central meridian -54, latitude of origin -12, standard
-  # parallels -2/-22, false easting/northing 5,000,000/10,000,000, SIRGAS
-  # 2000 datum on the GRS80 ellipsoid.
+  # Both paths below are the package's shared framework for polygon sources
+  # (R/municipal_overlay.R): geometries projected to IBGE's equal-area Albers
+  # CRS, one row per alert-municipality pair, `source_area_m2` for the whole
+  # alert and `intersection_area_m2` for the part inside the municipality.
   #
-  # Replaces the previous hardcoded string, which turned out to be IBGE's
-  # OTHER published Brazil-wide projection -- the non-equal-area "SIRGAS
-  # 2000 / Brazil Polyconic" (EPSG:5880, meant for general small-scale
-  # mapping, not area calculations) -- with its ellipsoid typo'd on top of
-  # that, to a legacy/unrelated PROJ preset ("aust_SA", which PROJ reads as
-  # "Unknown based on Australian Natl & S. Amer. 1969 ellipsoid") instead of
-  # GRS80/SIRGAS 2000. That wrong combination measurably biased the `area`
-  # column -- see NEWS.md and this file's git history for the confirmed
-  # numbers (up to +5% west of -70 degrees) -- without ever erroring, since
-  # both inputs (geo_municipalities and the raw DETER shapefiles, both
-  # SIRGAS 2000/EPSG:4674) went through the same wrong transform and stayed
-  # mutually aligned regardless. The identical wrong string is still used by
-  # R/degrad.R's own operation_crs -- out of scope for this change, flagged
-  # separately rather than fixed silently alongside this one.
-  #
-  # FRAGILE: hand-transcribed from IBGE's PDF rather than a named EPSG code
-  # -- IBGE's own document notes this projection "has no standard EPSG
-  # code" as of its writing; EPSG:10857 ("SIRGAS 2000 / Brazil Albers")
-  # was registered later (revision date 2025-05-16) encoding the identical
-  # parameters, but isn't used here to avoid depending on a PROJ/EPSG
-  # database recent enough to recognize it -- worth switching to
-  # `sf::st_crs(10857)` once that's confirmed safe on every environment this
-  # package runs in. If IBGE ever revises these parameters in a future
-  # "Malha Municipal" edition, this string needs updating by hand; nothing
-  # here re-checks it against a live IBGE source.
-  operation_crs <- sf::st_crs(
-    "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
-  )
+  # History of the CRS, kept here because it changed this function's output:
+  # until 2026-10-08 the overlay used a hardcoded string that was IBGE's
+  # non-equal-area "SIRGAS 2000 / Brazil Polyconic" (EPSG:5880) with its
+  # ellipsoid mistyped to the legacy preset "aust_SA". It biased `area` by up
+  # to +5% west of -70 degrees without ever erroring (see NEWS.md).
 
-  # Changing crs of both data to the common crs chosen above
-  dat$geometry <- sf::st_make_valid(sf::st_transform(dat$geometry, operation_crs))
-  geo_br$geom <- sf::st_transform(geo_br$geom, operation_crs)
+  if ("geocodibge" %in% names(dat)) {
+    # FRAGILE: deter_amz and deter_cerrado are published by INPE already cut
+    # by municipality: each source row is the part of an alert inside one
+    # municipality, with that municipality's IBGE code in GEOCODIBGE and the
+    # area of the part in AREAMUNKM. The source's own cut is used and nothing
+    # is intersected here. Verified live 2026-12-08: the geometry area equals
+    # AREAMUNKM in 473,411 of deter_amz's 473,418 rows and in all 136,955 of
+    # deter_cerrado's. Nothing in these files tells which rows are parts of
+    # the same alert (no UUID, no AREATOTKM; FID is unique per row), so the
+    # whole alert cannot be rebuilt: `source_area_m2` is missing for these two
+    # datasets and `alert_id` identifies a source row, i.e. an
+    # alert-municipality part, not an alert. This branch is chosen by the
+    # presence of the GEOCODIBGE column: if INPE renames it, the function
+    # falls back to cutting the rows with the package's mesh without warning.
+    # INPE's municipal boundaries are not the package's: re-cutting
+    # deter_cerrado with IBGE's 2020 mesh puts 0.6% of the area (290 of
+    # 49,300 km2) in a municipality other than the one INPE declares.
+    dat <- municipal_fields_from_code(dat, geo_br, code_muni = dat$geocodibge)
+  } else {
+    # FRAGILE: deter_pantanal and deter_non_forest carry no municipality, so
+    # each alert is cut at the municipal boundaries of the package's mesh. An
+    # alert that crosses a boundary becomes one row per municipality: count
+    # alerts with alert_id (or source_uuid), never rows. `source_area_m2` is
+    # measured on the geometry; verified live 2026-12-08 that it equals the
+    # source's own AREA_KM in every row of both datasets. An alert that
+    # reaches no municipality (2 of deter_pantanal's 24,545 on that date) is
+    # kept once with missing municipality fields.
+    dat <- municipal_overlay(dat, geo_br, id_column = "id_alerta")
+  }
 
-  # Overlaps shapefiles
-  sf::st_geometry(dat) <- dat$geometry
-  sf::st_geometry(geo_br) <- geo_br$geom
-
-  # FRAGILE: sf::st_intersection() against municipality polygons can split
-  # a single DETER alert into more than one output row whenever that
-  # alert's polygon straddles a municipality boundary -- id_alerta (set
-  # above, before this join) is the only thing that lets a consumer
-  # reconstruct "how many distinct alerts" from "how many rows", and
-  # row-counting this output without grouping by alert_id will silently
-  # overcount alerts. Some alerts also vanish here altogether: measured
-  # 2026-10-08 with the Albers CRS above, 16 of deter_amz's 461,071 raw
-  # alerts, 6 of deter_cerrado's 134,165 and 2 of deter_pantanal's 24,155
-  # have no row at all in the output (none lost for deter_non_forest; cause
-  # not investigated). Boundary slivers differ between projections, so the
-  # counts can move by one or two (the old polyconic CRS gave 7 for
-  # deter_cerrado) and the number of output rows by a few dozen (under 2
-  # km2 of area in total) -- compare alert counts via alert_id, not rows.
-  # suppressWarnings() also hides any CRS/topology warning
-  # st_intersection() would otherwise raise here, not just the expected
-  # "attributes are assumed to be constant" one.
-  dat <- suppressWarnings(sf::st_intersection(dat, geo_br)) %>%
-    dplyr::mutate(area = sf::st_area(.data$geometry))
+  # `area` is the column this function has always returned: the area of the
+  # alert inside the municipality, as a units object.
+  dat$area <- units::set_units(dat$intersection_area_m2, "m^2")
 
   dat <- dat %>%
     dplyr::select(
       view_date, name_muni, code_muni, abbrev_state, classname,
-      area, geometry, id_alerta
+      area, source_area_m2, intersection_area_m2, geometry, id_alerta,
+      dplyr::any_of("source_uuid")
     )
 
   ###################
@@ -210,7 +213,9 @@ load_deter <- function(dataset, raw_data = FALSE,
         "municipio" = name_muni,
         "cod_municipio" = code_muni,
         "uf" = abbrev_state,
-        "tipo_de_alerta" = classname
+        "tipo_de_alerta" = classname,
+        "area_fonte_m2" = source_area_m2,
+        "area_intersecao_m2" = intersection_area_m2
       )
   }
 

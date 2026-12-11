@@ -751,11 +751,7 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
     file_extension <- ".zip"
   }
   if (source == "ibama") {
-    if (dataset == "embargoed_areas") {
-      file_extension <- ".zip"
-    } else {
-      file_extension <- ".csv"
-    }
+    file_extension <- ".csv"
   }
   if (source == "imazon") {
     file_extension <- ".rds"
@@ -961,11 +957,6 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       }
       dat <- purrr::quietly(sf::read_sf)(shp[1])$result
     }
-    if (param$source == "ibama") {
-      shp <- list.files(dir, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)
-      dat_sf <- sf::read_sf(shp[1], quiet = TRUE)
-      dat <- tibble::as_tibble(dat_sf)
-    }
     if (param$source == "baci") {
       # archive_file carries the same version stamp as the URL (e.g.
       # "*$year$_V202601.csv"), so the two never drift apart -- as year can
@@ -1058,7 +1049,16 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
   } else {
     if (file_extension == ".csv") {
-      dat <- data.table::fread(temp)
+      if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+        dat <- data.table::fread(
+          temp,
+          sep = ";",
+          encoding = "UTF-8",
+          colClasses = list(character = c("COD_MUNICIPIO", "SEQ_TAD", "GEOM_AREA_EMBARGADA"))
+        )
+      } else {
+        dat <- data.table::fread(temp)
+      }
     }
     if (file_extension == ".txt") {
       dat <- readr::read_csv(temp)

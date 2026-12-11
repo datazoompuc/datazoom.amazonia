@@ -241,12 +241,11 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
       TRUE ~ url
     ),
     available_time = ifelse(survey == "comex", "1997-2026", available_time),
-    available_time = ifelse(
-      survey == "prodes" & dataset == "deforestation", "2007-2025",
-      ifelse(
-        survey == "prodes" & dataset == "residual_deforestation", "2010-2025",
-        ifelse(survey == "prodes", "2025", available_time)
-      )
+    available_time = dplyr::case_when(
+      survey == "prodes" & dataset == "deforestation" ~ "2007-2025",
+      survey == "prodes" & dataset == "residual_deforestation" ~ "2010-2025",
+      survey == "prodes" ~ "2025",
+      TRUE ~ available_time
     ),
     available_time = ifelse(
       survey == "aneel" & dataset == "energy_development_budget",
@@ -310,6 +309,7 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     # mapbiomas_transition's available_time.
     url = dplyr::case_when(
       survey == "aneel" & dataset == "energy_generation" ~ "https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv",
+      survey == "ibama" & dataset == "embargoed_areas" ~ "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv",
       survey == "mapbiomas" & dataset %in% c(
         "mapbiomas_cover", "mapbiomas_mining", "mapbiomas_transition", "mapbiomas_water"
       ) ~ NA_character_,

@@ -1,14 +1,72 @@
+# Municipality-level SIGMINE: one row per process-municipality pair, without
+# geometry. The overlay itself is the package's shared municipal_overlay()
+# (R/municipal_overlay.R); what is specific to SIGMINE is that a process can
+# come as several polygons, which are merged into one geometry first.
+sigmine_municipality_intersection <- function(polygons, municipalities) {
+  if (is.na(sf::st_crs(polygons))) {
+    stop("The SIGMINE polygons do not have a defined CRS.", call. = FALSE)
+  }
+
+  # FRAGILE: the union below needs valid, projected geometries, so the ANM
+  # polygons are projected to IBGE's Albers equal-area CRS (a hand-transcribed
+  # proj4 string, see municipal_overlay_crs()) and repaired with
+  # st_make_valid() before anything else. Some ANM polygons are invalid as
+  # published; if a future file carries one that st_make_valid() cannot
+  # repair, the union or the overlay stops with a GEOS TopologyException.
+  polygons <- municipal_overlay_prepare(polygons)
+
+  # A process may have several source polygons. They are merged before the
+  # overlay, so that a process-municipality pair is one row and overlapping
+  # polygons of one process are not counted twice in the intersection area.
+  # Processes with no number are kept apart, one per source row.
+  key <- as.character(polygons$processo)
+  missing_key <- is.na(key) | !nzchar(key)
+  key[missing_key] <- paste0(".source_row_", which(missing_key))
+  keys <- unique(key)
+  group <- match(key, keys)
+
+  processes <- polygons[!duplicated(key), ]
+  processes$.process_key <- keys
+  processes$source_polygon_count <- tabulate(group, nbins = length(keys))
+
+  # Source area of the process: the sum over its polygons, missing only when
+  # every polygon's area is missing.
+  known <- !is.na(polygons$area_m2)
+  area_sum <- as.numeric(rowsum(ifelse(known, polygons$area_m2, 0), group, reorder = TRUE))
+  area_sum[as.numeric(rowsum(as.integer(known), group, reorder = TRUE)) == 0] <- NA_real_
+  processes$area_m2 <- area_sum
+
+  # Only the processes that do have more than one polygon need a union (under
+  # 2% of them in the ANM files).
+  multi <- which(processes$source_polygon_count > 1)
+  if (length(multi)) {
+    source_geometry <- sf::st_geometry(polygons)
+    rows <- split(seq_along(group), group)[as.character(multi)]
+    merged <- lapply(rows, function(ix) sf::st_union(source_geometry[ix])[[1]])
+    process_geometry <- sf::st_geometry(processes)
+    process_geometry[multi] <- sf::st_sfc(merged, crs = sf::st_crs(processes))
+    sf::st_geometry(processes) <- process_geometry
+  }
+
+  result <- municipal_overlay(processes, municipalities, id_column = ".process_key")
+
+  result <- sf::st_drop_geometry(result)
+  result$.process_key <- NULL
+  if ("uf" %in% names(result)) result$uf <- NULL
+  result
+}
+
 #' @title SIGMINE - Mining Geographic Information System
 #'
 #' @description Loads the registry of mining processes maintained by Brazil's National Mining Agency (ANM). Each record is a polygon. \code{"sigmine_active"} covers active processes in any phase (research authorizations, mining concessions, licensing, among others), not only mines in operation; \code{"sigmine_inactive"} covers processes that are no longer active.
 #'
 #' @param dataset A dataset name ("sigmine_active" or "sigmine_inactive"). Note that "sigmine_inactive" has fewer columns available than "sigmine_active" (no mineral, company, phase, last event, or state information at the source) -- this reflects what ANM publishes for closed/inactive processes, not a limitation of this function.
 #' @inheritParams load_baci
-#' @param geo_level A \code{string} that defines the geographic level of the data. Can be "state" or "municipality". With "state" (the default) there is no aggregation and no spatial join: the function returns one row per polygon, with the state reported at the source. With "municipality" each process is assigned to the municipality that contains the centroid of its polygon, and the result has one row per process and no geometry. Ignored when \code{raw_data = TRUE}.
+#' @param geo_level A \code{string} that defines the geographic level of the data. Can be "state" or "municipality". With "state" (the default) there is no aggregation and no spatial join: the function returns one row per polygon, with the state reported at the source. With "municipality" each process is associated with every municipality that has a positive-area intersection with its polygons, and the result has one row per process-municipality pair and no geometry. A process value is repeated in each municipality it reaches, so municipal values are not additive across municipalities. Ignored when \code{raw_data = TRUE}.
 #'
-#' @details With \code{raw_data = TRUE} the function returns the ANM shapefile as published (an \code{sf} object), with only the column names cleaned; \code{geo_level} and \code{language} are ignored. With \code{raw_data = FALSE} the columns are renamed according to \code{language}, the area is converted from hectares (\code{area_ha}) to square meters (\code{area_m2}) and, for "sigmine_active", fields registered as "DADO NAO CADASTRADO" at the source become \code{NA}. The process description column (\code{ds_processo} in the ANM file) is returned as \code{process_description} when \code{language = "eng"} and as \code{descricao_processo} when \code{language = "pt"}. A process can appear in more than one polygon of the ANM file: in the October 2026 data, 4,028 of the 261,025 active processes (1.5%) and 7,447 of the 652,652 inactive ones (1.1%) have more than one polygon. With \code{geo_level = "state"} every polygon is a row; with \code{"municipality"} only the first polygon of each process is kept (see Value).
+#' @details With \code{raw_data = TRUE} the function returns the ANM shapefile as published (an \code{sf} object), with only the column names cleaned; \code{geo_level} and \code{language} are ignored. With \code{raw_data = FALSE} the columns are renamed according to \code{language}, the area is converted from hectares (\code{area_ha}) to square meters (\code{area_m2}) and, for "sigmine_active", fields registered as "DADO NAO CADASTRADO" at the source become \code{NA}. The process description column (\code{ds_processo} in the ANM file) is returned as \code{process_description} when \code{language = "eng"} and as \code{descricao_processo} when \code{language = "pt"}. A process can appear in more than one polygon of the ANM file: in the October 2026 data, 4,028 of the 261,025 active processes (1.5%) and 7,447 of the 652,652 inactive ones (1.1%) have more than one polygon. At the municipality level, \code{area_m2} is the sum of the source polygon area values for the process and is repeated for each municipality reached. \code{source_area_m2} and \code{intersection_area_m2} are separate geometric measures, taken on the union of that process's polygons in IBGE's equal-area Albers projection: the area of the whole process (repeated for each municipality, like \code{area_m2}) and the area inside that municipality. They can differ from \code{area_m2}, which is the area ANM declares. They are not used to apportion source attributes such as production. Municipal rows are not additive when summed across municipalities.
 #'
-#' @return An \code{sf} object (one row per polygon, with a \code{geometry} column) when \code{raw_data = TRUE} or \code{geo_level = "state"}; a \code{tibble} without geometry (one row per process) when \code{geo_level = "municipality"}. At the municipality level, \code{area_m2} is the area of the polygon kept for each process, not the sum of all its polygons, and processes whose centroid falls outside every municipality are kept with missing municipality fields. Because only the first polygon is kept, the total area of the active processes is understated by about 1.2% (the area of the other polygons of the same process is dropped), and in the October 2026 data 2,691 of the 261,025 active processes (about 1%) have a missing municipality.
+#' @return An \code{sf} object (one row per polygon, with a \code{geometry} column) when \code{raw_data = TRUE} or \code{geo_level = "state"}; a \code{tibble} without geometry (one row per process-municipality pair) when \code{geo_level = "municipality"}. Processes without a positive-area intersection with a municipality are retained once with missing municipality fields.
 #'
 #'
 #' @examplesIf interactive()
@@ -103,36 +161,9 @@ load_sigmine <- function(dataset = "sigmine_active",
     a$area_ha <- a$area_ha * 10000
     names(a)[names(a) == "area_ha"] <- "area_m2"
 
-    #########################################
-    ## Municipality-level spatial matching ##
-    #########################################
-
     if (geo_level == "municipality") {
       munic_shp <- external_download(source = "internal", dataset = "geo_municipalities")
-
-      a_sf <- a %>%
-        sf::st_zm(drop = TRUE, what = "ZM") %>%
-        sf::st_make_valid()
-
-      # FRAGILE: hand-transcribed IBGE Albers equal-area proj4 string (GRS80,
-      # central meridian -54, standard parallels -2/-22) used instead of a named
-      # EPSG code, and municipality attribution keeps only the first polygon per
-      # processo after computing the centroid in meters (multi-polygon processes
-      # drop secondary polygons' areas).
-      operation_crs <- sf::st_crs("+proj=aea +lat_1=-2 +lat_2=-22 +lat_0=-12 +lon_0=-54 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs")
-
-      a_sf_proj     <- sf::st_transform(a_sf, operation_crs)
-      munic_shp_proj <- sf::st_transform(munic_shp, operation_crs)
-
-      a_centroid <- sf::st_centroid(a_sf_proj)
-      a_munic <- sf::st_join(a_centroid, munic_shp_proj, join = sf::st_intersects)
-
-      a_munic <- a_munic %>%
-        dplyr::distinct(processo, .keep_all = TRUE)
-
-      a <- a_munic %>%
-        sf::st_drop_geometry() %>%
-        dplyr::select(-uf) # Remove a coluna uf nativa para evitar duplicidade com abbrev_state
+      a <- sigmine_municipality_intersection(a, munic_shp)
     }
 
     # FRAGILE: hardcodes the raw ANM shapefile column names (processo, numero,
@@ -154,6 +185,9 @@ load_sigmine <- function(dataset = "sigmine_active",
         names(a)[names(a) == "name_state"]    <- "nome_uf"
         names(a)[names(a) == "code_region"]   <- "cod_regiao"
         names(a)[names(a) == "name_region"]   <- "nome_regiao"
+        names(a)[names(a) == "source_area_m2"] <- "area_fonte_m2"
+        names(a)[names(a) == "intersection_area_m2"] <- "area_intersecao_m2"
+        names(a)[names(a) == "source_polygon_count"] <- "numero_poligonais_origem"
       }
     } else if (language == "eng") {
       names(a)[names(a) == "numero"]     <- "number"
@@ -191,29 +225,7 @@ load_sigmine <- function(dataset = "sigmine_active",
 
     if (geo_level == "municipality") {
       munic_shp <- external_download(source = "internal", dataset = "geo_municipalities")
-
-      a_sf <- a %>%
-        sf::st_zm(drop = TRUE, what = "ZM") %>%
-        sf::st_make_valid()
-
-      operation_crs <- sf::st_crs("+proj=aea +lat_1=-2 +lat_2=-22 +lat_0=-12 +lon_0=-54 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs")
-
-      a_sf_proj     <- sf::st_transform(a_sf, operation_crs)
-      munic_shp_proj <- sf::st_transform(munic_shp, operation_crs)
-
-      a_centroid <- sf::st_centroid(a_sf_proj)
-      a_munic <- sf::st_join(a_centroid, munic_shp_proj, join = sf::st_intersects)
-
-      a_munic <- a_munic %>%
-        dplyr::distinct(processo, .keep_all = TRUE)
-
-      a <- a_munic %>%
-        sf::st_drop_geometry()
-
-      # Remove a coluna 'uf' nativa (se existir) para evitar duplicidade com a vinda do IBGE ('abbrev_state')
-      if ("uf" %in% names(a)) {
-        a <- dplyr::select(a, -uf)
-      }
+      a <- sigmine_municipality_intersection(a, munic_shp)
     }
 
     if (language == "pt") {
@@ -226,6 +238,9 @@ load_sigmine <- function(dataset = "sigmine_active",
         names(a)[names(a) == "name_state"]    <- "nome_uf"
         names(a)[names(a) == "code_region"]   <- "cod_regiao"
         names(a)[names(a) == "name_region"]   <- "nome_regiao"
+        names(a)[names(a) == "source_area_m2"] <- "area_fonte_m2"
+        names(a)[names(a) == "intersection_area_m2"] <- "area_intersecao_m2"
+        names(a)[names(a) == "source_polygon_count"] <- "numero_poligonais_origem"
       }
     } else if (language == "eng") {
       names(a)[names(a) == "numero"]        <- "number"
