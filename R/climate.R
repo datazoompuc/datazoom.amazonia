@@ -6,7 +6,7 @@
 #' @inheritParams load_baci
 #' @param legal_amazon_only A \code{boolean} setting the return of Legal Amazon Data (\code{TRUE}) or Country's Data (\code{FALSE}). Defaults to \code{FALSE}
 #'
-#' @return An \code{sf} object with the selected climate data merged onto Brazilian municipalities.
+#' @return A \code{tibble} with one row per municipality and month if \code{raw_data} is \code{FALSE}, or a cell-share \code{tibble} (\code{code_muni}, \code{cell_id}, \code{cell_share}) if \code{raw_data} is \code{TRUE}.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -61,32 +61,29 @@ load_climate <- function(dataset, raw_data = FALSE,
   param$final_time <- max(time_period)
   param$legal_amazon_only <- legal_amazon_only
 
-  ## Coordinates of rectangle around the Legal Amazon
+  ## Brazilian municipalities to merge (loaded first so the download bbox
+  ## matches the target mesh instead of a hard-coded 44W cutoff)
 
-  # latitude bounding box -90.0 to 90.0 (North is positive, South is negative)
-  # FRAGILE: these rectangles are hard-coded strings, not derived from the
-  # municipality map joined below. Measured 2026-10-19 against
-  # data-raw/geo_municipalities.rds: the Brazil one (set a few lines down)
-  # matches the 5,570 municipalities' extent, but this Legal Amazon one stops
-  # at 44 degrees West while 21 Maranhao municipalities (Codo, Icatu, Timbiras,
-  # Pastos Bons, ...) extend to 43.37 West -- they get only the grid cells west
-  # of 44, silently, so a per-municipality summary of them covers part of the
-  # municipality. A boundary update in geo_municipalities that moves an
-  # extreme municipality outside a rectangle would do the same, or leave it
-  # with NA, with no error.
-  LAT_MIN <- "-18.04177"
-  LAT_MAX <- "5.272225"
+  base::message("Downloading Brazilian map data")
 
-  # longitude bounding box: -180.0 to 180.0 (East is positive, West is negative)
-  LON_MIN <- "-73.99094"
-  LON_MAX <- "-44"
+  map <- external_download(
+    dataset = "geo_municipalities",
+    source = "internal"
+  )
 
-  if (!legal_amazon_only) {
-    LAT_MIN <- "-33.75208"
-    LAT_MAX <- "5.271841"
-    LON_MIN <- "-73.99045"
-    LON_MAX <- "-28.83609"
+  if (param$legal_amazon_only) {
+    legal_amazon <- datazoom.amazonia::municipalities %>%
+      dplyr::filter(legal_amazon == 1)
+
+    map <- map %>%
+      dplyr::filter(code_muni %in% legal_amazon$code_muni)
   }
+
+  bbox <- sf::st_bbox(sf::st_transform(map, 4326))
+  LAT_MIN <- as.character(unname(bbox["ymin"]) - 0.05)
+  LAT_MAX <- as.character(unname(bbox["ymax"]) + 0.05)
+  LON_MIN <- as.character(unname(bbox["xmin"]) - 0.05)
+  LON_MAX <- as.character(unname(bbox["xmax"]) + 0.05)
 
   # variable choices: tmax,tmin,ws,vpd,vap,swe,srad,soil,q,ppt,pet,def,aet,PDSI
   # VARIABLES=("tmax" "tmin" "ws" "vpd" "vap" "swe" "srad" "soil" "q" "ppt" "pet" "def" "aet" "PDSI")
@@ -183,50 +180,23 @@ load_climate <- function(dataset, raw_data = FALSE,
 
   names(time) <- seq_along(time)
 
-  points <- dat %>%
-    terra::as.points() %>%
-    sf::st_as_sf()
+  ## Return Raw Data (cell-level shares)
+
+  if (param$raw_data) {
+    return(raster_cell_shares(dat, map))
+  }
 
   ######################
   ## Data Engineering ##
   ######################
 
-  ## Brazilian municipalities/states/country to merge
-
-  base::message("Downloading Brazilian map data")
-
-  map <- external_download(
-    dataset = "geo_municipalities",
-    source = "internal"
+  dat <- raster_municipal_extract(
+    dat,
+    map,
+    fun = "mean",
+    weights = TRUE,
+    na.rm = TRUE
   )
-
-  ## Filtering for Legal Amazon
-
-  if (param$legal_amazon_only) {
-    legal_amazon <- datazoom.amazonia::municipalities %>%
-      dplyr::filter(legal_amazon == 1)
-
-    map <- map %>%
-      dplyr::filter(code_muni %in% legal_amazon$code_muni)
-  }
-
-  ## Performing merge
-
-  points <- points %>%
-    sf::st_transform(crs = sf::st_crs(map)) # merge requires matching
-  # coordinate systems
-
-  dat <- sf::st_join(map, points)
-
-  ## Return Raw Data
-
-  if (param$raw_data) {
-    return(dat)
-  }
-
-  ## Converting to Tibble
-
-  # dat <- sf::st_drop_geometry(dat)
 
   ## Reshaping data
 
@@ -258,23 +228,21 @@ load_climate <- function(dataset, raw_data = FALSE,
 
   if (param$language == "eng") {
     dat_mod <- dat %>%
-      dplyr::rename(
-        "municipality_code" = "code_muni",
-        "municipality" = "name_muni",
-        "state" = "abbrev_state",
-        "state_code" = "code_state",
-        "geometry" = "geom"
-      )
+      dplyr::rename(dplyr::any_of(c(
+        municipality_code = "code_muni",
+        municipality = "name_muni",
+        state = "abbrev_state",
+        state_code = "code_state"
+      )))
   }
   if (param$language == "pt") {
     dat_mod <- dat %>%
-      dplyr::rename(
-        "cod_municipio" = "code_muni",
-        "municipio" = "name_muni",
-        "uf" = "abbrev_state",
-        "cod_uf" = "code_state",
-        "geometry" = "geom"
-      )
+      dplyr::rename(dplyr::any_of(c(
+        cod_municipio = "code_muni",
+        municipio = "name_muni",
+        uf = "abbrev_state",
+        cod_uf = "code_state"
+      )))
   }
 
   ####################

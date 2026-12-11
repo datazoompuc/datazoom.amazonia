@@ -56,7 +56,7 @@ load_ibama <- function(dataset,
   deforested_area_amount <- embargoed_area_amount <- biome_type_code <- fiscal_action <- fiscal_order <- NULL
   infringement_description <- longitude <- latitude <- NULL
   dat_embarg <- dat_impres <- dat_ult_al <- cod_tipo_b <- des_infrac <- num_longit <- num_latitu <- NULL
-  code_muni_fonte <- muni_divergent <- NULL
+  code_muni_fonte <- muni_divergent <- muni_method <- NULL
 
   #############################
   ## Define Basic Parameters ##
@@ -183,6 +183,7 @@ load_ibama <- function(dataset,
       overlay_df <- sf::st_drop_geometry(
         municipal_overlay(polygons = poly_sf, municipalities = munic, id_column = "ibama_row_id")
       )
+      overlay_df$muni_method <- ifelse(is.na(overlay_df$code_muni), NA_character_, "intersection")
       unmatched_overlay <- is.na(overlay_df$code_muni) & !is.na(overlay_df$code_muni_fonte)
       if (any(unmatched_overlay)) {
         idx_m <- match(overlay_df$code_muni_fonte[unmatched_overlay], as.numeric(munic_lookup$code_muni))
@@ -190,6 +191,7 @@ load_ibama <- function(dataset,
           overlay_df[[col]][unmatched_overlay] <- munic_lookup[[col]][idx_m]
         }
         overlay_df$code_muni[unmatched_overlay] <- overlay_df$code_muni_fonte[unmatched_overlay]
+        overlay_df$muni_method[unmatched_overlay] <- "declared"
       }
     }
 
@@ -197,14 +199,65 @@ load_ibama <- function(dataset,
     no_geom_df <- NULL
     if (length(no_geom_idx)) {
       no_geom_df <- dat[no_geom_idx, , drop = FALSE]
-      idx_m <- match(no_geom_df$code_muni_fonte, as.numeric(munic_lookup$code_muni))
       for (col in muni_cols) {
-        no_geom_df[[col]] <- munic_lookup[[col]][idx_m]
+        no_geom_df[[col]] <- munic_lookup[[col]][NA_integer_]
       }
-      no_geom_df$code_muni <- no_geom_df$code_muni_fonte
+      no_geom_df$code_muni <- NA_real_
       no_geom_df$source_area_m2 <- NA_real_
       no_geom_df$intersection_area_m2 <- NA_real_
       no_geom_df$is_sliver <- NA
+      no_geom_df$muni_method <- NA_character_
+
+      # 2nd tier: point-in-polygon using NUM_LONGITUDE_TAD / NUM_LATITUDE_TAD
+      lon_pt <- if ("num_longitude_tad" %in% names(no_geom_df)) {
+        suppressWarnings(as.numeric(gsub(",", ".", as.character(no_geom_df$num_longitude_tad), fixed = TRUE)))
+      } else {
+        rep(NA_real_, nrow(no_geom_df))
+      }
+      lat_pt <- if ("num_latitude_tad" %in% names(no_geom_df)) {
+        suppressWarnings(as.numeric(gsub(",", ".", as.character(no_geom_df$num_latitude_tad), fixed = TRUE)))
+      } else {
+        rep(NA_real_, nrow(no_geom_df))
+      }
+      valid_pt <- !is.na(lon_pt) & !is.na(lat_pt) &
+        lon_pt >= -75 & lon_pt <= -28 & lat_pt >= -35 & lat_pt <= 6
+
+      if (any(valid_pt)) {
+        pt_sf <- sf::st_as_sf(
+          data.frame(
+            ibama_row_id = no_geom_df$ibama_row_id[valid_pt],
+            lon = lon_pt[valid_pt],
+            lat = lat_pt[valid_pt]
+          ),
+          coords = c("lon", "lat"),
+          crs = 4674
+        )
+        pt_sf <- sf::st_transform(pt_sf, municipal_overlay_crs())
+        munic_albers <- municipal_overlay_prepare(munic[, muni_cols])
+        pt_joined <- sf::st_drop_geometry(
+          sf::st_join(pt_sf, munic_albers, join = sf::st_within, left = TRUE)
+        )
+        pt_joined <- pt_joined[!duplicated(pt_joined$ibama_row_id), , drop = FALSE]
+        matched_pt <- !is.na(pt_joined$code_muni)
+        if (any(matched_pt)) {
+          target_rows <- match(pt_joined$ibama_row_id[matched_pt], no_geom_df$ibama_row_id)
+          for (col in muni_cols) {
+            no_geom_df[[col]][target_rows] <- pt_joined[[col]][matched_pt]
+          }
+          no_geom_df$muni_method[target_rows] <- "point"
+        }
+      }
+
+      # 3rd tier: fallback to source-declared COD_MUNICIPIO
+      still_unmatched <- is.na(no_geom_df$code_muni) & !is.na(no_geom_df$code_muni_fonte)
+      if (any(still_unmatched)) {
+        idx_m <- match(no_geom_df$code_muni_fonte[still_unmatched], as.numeric(munic_lookup$code_muni))
+        for (col in muni_cols) {
+          no_geom_df[[col]][still_unmatched] <- munic_lookup[[col]][idx_m]
+        }
+        no_geom_df$code_muni[still_unmatched] <- no_geom_df$code_muni_fonte[still_unmatched]
+        no_geom_df$muni_method[still_unmatched] <- "declared"
+      }
     }
 
     dat <- dplyr::bind_rows(overlay_df, no_geom_df) %>%
@@ -220,8 +273,18 @@ load_ibama <- function(dataset,
       tibble::as_tibble()
 
     if (param$language == "pt") {
+      dat <- dat %>%
+        dplyr::mutate(
+          muni_method = dplyr::recode(
+            muni_method,
+            "intersection" = "intersecao",
+            "point" = "ponto",
+            "declared" = "declarado",
+            .default = muni_method
+          )
+        )
       dat_mod <- dat %>%
-        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad"))) %>%
+        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad", "uf"))) %>%
         dplyr::rename(dplyr::any_of(c(
           cod_municipio = "code_muni",
           municipio = "name_muni",
@@ -232,6 +295,7 @@ load_ibama <- function(dataset,
           regiao = "name_region",
           cod_municipio_fonte = "code_muni_fonte",
           divergencia_municipio = "muni_divergent",
+          metodo_municipio = "muni_method",
           area_fonte_m2 = "source_area_m2",
           area_intersecao_m2 = "intersection_area_m2",
           e_lasca = "is_sliver",
@@ -239,7 +303,7 @@ load_ibama <- function(dataset,
         )))
     } else {
       dat_mod <- dat %>%
-        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad"))) %>%
+        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad", "uf"))) %>%
         dplyr::rename(dplyr::any_of(c(
           municipality_code = "code_muni",
           municipality = "name_muni",
