@@ -116,21 +116,22 @@ DETER monitoring data for the non-forest areas of the Legal Amazon, published by
 
 ### Municipality of each alert
 
-Every treated dataset has **one row per alert and municipality**, with two area columns, both in square metres and both measured on the geometry in IBGE's equal-area Albers projection:
+Every treated dataset has **one row per alert and municipality**. All four products are cut at the boundaries of the package's municipal mesh, so they share one geography. The area columns are in square metres, measured on the geometry in IBGE's equal-area Albers projection:
 
 - `intersection_area_m2`: the area of the alert inside that municipality. `area` is the same value as a `units` object.
-- `source_area_m2`: the area of the whole alert. It repeats in every municipality the alert reaches, so it is **not additive across municipalities**.
+- `source_area_m2`: the area of the source polygon. It repeats in every municipality the polygon reaches, so it is **not additive across municipalities**.
+- `is_sliver`: `TRUE` for a piece under 1,000 m² or under 0.1% of the source polygon. Such a piece usually comes from a polygon edge that runs along a municipal boundary without matching it exactly. Keep it when adding up area; leave it out when counting alerts per municipality.
 
-How the municipality is found depends on what the source publishes. The package uses the source's own municipality whenever there is one, and cuts the polygons itself only when there is none:
+`alert_id` is the source's own identifier, so it survives a new download: the UUID for `deter_pantanal` and `deter_non_forest`, and the FID for `deter_amz` and `deter_cerrado`, which have no UUID. The FID looks like `10000_hist` or `9_curr`; it may change when INPE moves an alert from its current to its historical database. An alert that crosses a municipal boundary becomes one row per municipality: count alerts with `alert_id`, not rows. An alert that reaches no municipality is kept once, with municipality fields and `intersection_area_m2` missing.
 
-| Dataset | Municipality at the source | What `load_deter()` does | `source_area_m2` | `alert_id` identifies |
-|---|---|---|---|---|
-| `deter_amz`, `deter_cerrado` | Yes: INPE publishes each alert already cut by municipality, with the IBGE code (`GEOCODIBGE`) | Keeps INPE's cut; no spatial intersection | Missing: the files do not tell which rows are parts of the same alert | An alert-municipality part (a source row) |
-| `deter_pantanal`, `deter_non_forest` | No | Cuts each alert at the boundaries of the package's municipal mesh | The whole alert (equal to the source's `AREA_KM`) | The alert; `source_uuid` keeps the source's own identifier |
+The products differ in what they publish:
 
-For `deter_pantanal` and `deter_non_forest`, an alert that crosses a municipal boundary becomes one row per municipality: count alerts with `alert_id`, not rows. An alert that reaches no municipality is kept once, with municipality fields and `intersection_area_m2` missing. Contacts along a boundary only, with no area, create no row.
+| Dataset | Source polygon | Municipality declared by the source |
+|---|---|---|
+| `deter_amz`, `deter_cerrado` | A part of an alert: INPE publishes each alert already cut by its own municipal boundaries, and nothing links the parts of one alert | Yes, kept as `code_muni_source`; `muni_divergent` is `TRUE` where it differs from the mesh |
+| `deter_pantanal`, `deter_non_forest` | The whole alert (`source_area_m2` equals the source's `AREA_KM`) | No: `code_muni_source` and `muni_divergent` are missing |
 
-For `deter_amz` and `deter_cerrado`, the municipal boundaries are INPE's, which are not exactly the package's: cutting `deter_cerrado` again with IBGE's 2020 mesh puts 0.6% of the alert area in a municipality other than the one INPE declares.
+INPE's municipal boundaries are not exactly the package's, which is why the declared municipality is kept apart and never replaces the one found with the mesh.
 
 The package's municipal mesh is IBGE's 2020 mesh (from `geobr`), simplified so that neighbouring municipalities keep sharing one boundary line and do not overlap.
 

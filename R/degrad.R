@@ -6,7 +6,7 @@
 #'
 #' @param dataset A dataset name ("degrad").
 #' @inheritParams load_baci
-#' @details Treated data are intersected with Legal Amazon municipalities in IBGE's equal-area Albers projection. The returned treated geometry remains in that projection; its coordinates and apparent shape differ from the source, while area is preserved. The full source polygon area is measured before the cut and returned as \code{source_area_m2} (a plain number, in square metres, like \code{intersection_area_m2}); it repeats for each municipality reached and is not additive. \code{intersection_area_m2} measures the piece inside a municipality, and the existing \code{area} column keeps that same clipped-area meaning. Because source files do not supply a stable polygon key, \code{source_feature_id} (or \code{id_poligono_fonte} in Portuguese) is generated from the edition year and row position; it is only stable while the source file and its row order remain unchanged. A polygon and a municipality make exactly one row: when the cut leaves several separate parts inside a municipality, they are kept together as one multi-part geometry. Features without a positive-area municipal match are retained with missing municipality codes.
+#' @details Treated data are intersected with Legal Amazon municipalities in IBGE's equal-area Albers projection. The returned treated geometry remains in that projection; its coordinates and apparent shape differ from the source, while area is preserved. The full source polygon area is measured before the cut and returned as \code{source_area_m2} (a plain number, in square metres, like \code{intersection_area_m2}); it repeats for each municipality reached and is not additive. \code{intersection_area_m2} measures the piece inside a municipality, and the existing \code{area} column keeps that same clipped-area meaning. Because source files do not supply a stable polygon key, \code{source_feature_id} (or \code{id_poligono_fonte} in Portuguese) is generated from the edition year and row position; it is only stable while the source file and its row order remain unchanged. A polygon and a municipality make exactly one row: when the cut leaves several separate parts inside a municipality, they are kept together as one multi-part geometry. \code{is_sliver} (\code{e_lasca}) flags pieces under 1,000 square metres or under 0.1\% of the source polygon: they count in area sums but should not count as an occurrence in that municipality. Features without a positive-area municipal match are retained with missing municipality codes.
 #' @return A list of raw spatial layers when \code{raw_data = TRUE}, or an \code{sf} object when \code{raw_data = FALSE}. Treated output has one row per source polygon and municipality with positive-area overlap. \code{source_area_m2} (or \code{area_fonte_m2}) is the full polygon area, repeated across municipalities and therefore not additive; \code{intersection_area_m2} (or \code{area_intersecao_m2}, and the legacy \code{area} column) measures the part inside that municipality. The generated source feature identifier groups fragments from the same source row within the requested download; it is not a permanent source identifier.
 #'
 #'
@@ -33,7 +33,7 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
   areameters <- areametros <- class_name <- classe <- cod_municipio <- NULL
   code_muni <- code_state <- codigouf <- geometry <- julday <- linkcolumn <- NULL
   municipality_code <- name_muni <- name_region <- name_state <- nome <- NULL
-  source_feature_id <- source_area_m2 <- intersection_area_m2 <- NULL
+  source_feature_id <- source_area_m2 <- intersection_area_m2 <- is_sliver <- NULL
   pathrow <- code_region <- scene_id <- sigla <- uf <- view_date <- year <- NULL
   geo_amazon <- NULL
 
@@ -215,7 +215,7 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
     dplyr::select(
       year, linkcolumn, scene_id, code_state, code_muni,
       class_name, pathrow, area, source_feature_id, source_area_m2,
-      intersection_area_m2, view_date, julday, geometry
+      intersection_area_m2, is_sliver, view_date, julday, geometry
     )
 
   #################
@@ -231,6 +231,7 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
         id_poligono_fonte = source_feature_id,
         area_fonte_m2 = source_area_m2,
         area_intersecao_m2 = intersection_area_m2,
+        e_lasca = is_sliver,
         data = view_date, julday, geometry
       ) %>%
       dplyr::arrange(ano, cod_municipio, classe)
@@ -241,7 +242,7 @@ load_degrad <- function(dataset = "degrad", raw_data = FALSE,
       dplyr::select(year, linkcolumn, scene_id,
         state_code = code_state, municipality_code = code_muni,
         class_name, pathrow, area, source_feature_id,
-        source_area_m2, intersection_area_m2,
+        source_area_m2, intersection_area_m2, is_sliver,
         date = view_date, julday, geometry
       ) %>%
       dplyr::arrange(year, municipality_code, class_name)

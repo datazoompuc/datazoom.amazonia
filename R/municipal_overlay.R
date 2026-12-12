@@ -1,5 +1,5 @@
 # The package's one framework for relating source polygons to municipalities.
-# Every polygon source goes through it (DETER, DEGRAD, SIGMINE), and the rules
+# Every polygon source goes through it (DETER, DEGRAD, SIGMINE, IBAMA), and the rules
 # are the same for all of them:
 #
 #   1. One row per polygon-municipality pair.
@@ -15,10 +15,12 @@
 #      value stays on every row.
 #   4. A polygon that reaches no municipality is kept once, with missing
 #      municipality fields, instead of disappearing.
-#   5. When the source already publishes its polygons cut by municipality,
-#      the source's cut is used and nothing is intersected here
-#      (municipal_fields_from_code()). Otherwise the polygons are cut with the
-#      package's municipal mesh (municipal_overlay()).
+#   5. Every polygon is cut with the package's municipal mesh, so that all
+#      sources share one geography. When the source also declares a
+#      municipality, it is kept apart (`code_muni_fonte`) and compared with
+#      the one found here (municipal_divergence()); it never replaces it.
+#   6. Pieces too small to count as an occurrence in a municipality are
+#      flagged (`is_sliver`), never dropped.
 #
 # The municipal mesh is data-raw/geo_municipalities.rds: IBGE's 2020 mesh,
 # simplified so that neighbouring municipalities share one boundary line and
@@ -146,38 +148,10 @@ municipal_overlay <- function(polygons, municipalities, id_column) {
   intersections
 }
 
-# For a source that already publishes its polygons cut by municipality: each
-# row is the part of a polygon inside one municipality, and the source says
-# which. The source's own cut is kept, so nothing is intersected.
-#
-# `pieces`: an sf object with one row per piece; `code_muni`: the municipality
-# code the source gives each row.
-#
-# Returns the same rows in the equal-area CRS, with the same columns
-# municipal_overlay() adds. `intersection_area_m2` is the area of the piece.
-# `source_area_m2` is missing: the whole polygon cannot be measured from its
-# pieces unless the source tells which pieces belong together. A code the
-# municipal layer does not have keeps its `code_muni` and gets the other
-# municipality fields missing.
-municipal_fields_from_code <- function(pieces, municipalities, code_muni) {
-  municipality_columns <- municipal_overlay_columns()
-  municipal_overlay_check_municipalities(municipalities)
-
-  pieces <- municipal_overlay_prepare(pieces)
-
-  code_muni <- as.numeric(code_muni)
-  fields <- sf::st_drop_geometry(municipalities)[
-    match(code_muni, as.numeric(municipalities$code_muni)),
-    municipality_columns
-  ]
-  for (column in municipality_columns) {
-    pieces[[column]] <- fields[[column]]
-  }
-  pieces$code_muni <- code_muni
-
-  pieces$source_area_m2 <- NA_real_
-  pieces$intersection_area_m2 <- as.numeric(sf::st_area(pieces))
-  pieces$is_sliver <- NA
-
-  pieces
+# For a source that declares a municipality for each polygon: TRUE where the
+# municipality found by the overlay differs from the declared one, FALSE where
+# they agree, NA where either is missing (a polygon outside the mesh, or a
+# source row without a declared code).
+municipal_divergence <- function(code_muni, code_muni_fonte) {
+  as.numeric(code_muni) != as.numeric(code_muni_fonte)
 }

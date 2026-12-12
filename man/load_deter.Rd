@@ -22,23 +22,28 @@ whichever vocabulary the source used for that biome.}
 }
 \value{
 An \code{sf} object with one row per alert and municipality.
-\code{intersection_area_m2} (and \code{area}, the same value as a
-\code{units} object) is the area of the alert inside that municipality;
-\code{source_area_m2} is the area of the whole alert, repeated for every
-municipality it reaches and therefore not additive. Both are measured on
-the geometry in IBGE's equal-area Albers projection, in square metres.
+Every product is cut at the boundaries of the package's municipal mesh, so
+all of them share one geography. \code{intersection_area_m2} (and
+\code{area}, the same value as a \code{units} object) is the area of the
+alert inside that municipality; \code{source_area_m2} is the area of the
+source polygon, repeated for every municipality it reaches and therefore
+not additive. Both are measured on the geometry in IBGE's equal-area Albers
+projection, in square metres. \code{is_sliver} flags pieces under
+1,000 square metres or under 0.1\\% of the source polygon: they count in
+area sums but should not count as an alert in that municipality. An alert
+that reaches no municipality is kept once with missing municipality fields.
 
-The municipality comes from the source whenever the source provides it.
+\code{alert_id} is the source's identifier: the UUID for
+\code{"deter_pantanal"} and \code{"deter_non_forest"}, the FID for
+\code{"deter_amz"} and \code{"deter_cerrado"}, which have no UUID.
+
 \code{"deter_amz"} and \code{"deter_cerrado"} are published by INPE
-already cut by municipality, so the municipality is the one INPE declares
-and no spatial intersection is made. Those files do not tell which rows are
-parts of the same alert: \code{source_area_m2} is missing for them and
-\code{alert_id} identifies an alert-municipality part.
-\code{"deter_pantanal"} and \code{"deter_non_forest"} carry no
-municipality, so each alert is cut at the boundaries of the package's
-municipal mesh; \code{alert_id} identifies the alert, \code{source_uuid}
-keeps the source's own identifier, and an alert that reaches no
-municipality is kept once with missing municipality fields.
+already cut by INPE's own municipal boundaries, one row per
+alert-municipality part, with nothing linking the parts of one alert. For
+them the source polygon is that part, and the municipality INPE declares is
+kept in \code{code_muni_source}; \code{muni_divergent} is \code{TRUE}
+where it differs from the municipality found with the package's mesh. The
+other two products declare no municipality, so both columns are missing.
 
 Treated geometries are returned in the equal-area projection; raw output
 is returned as published.
