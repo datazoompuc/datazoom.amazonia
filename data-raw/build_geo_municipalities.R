@@ -13,8 +13,8 @@
 #
 # Method: the boundaries of all municipalities are merged into one network of
 # lines, so that a boundary shared by two municipalities exists once. Each
-# line is simplified once (Douglas-Peucker, 100 m, the tolerance geobr uses),
-# and the municipalities are rebuilt as the faces of the simplified network.
+# line is simplified once (Douglas-Peucker, 100 m tolerance), and the
+# municipalities are rebuilt as the faces of the simplified network.
 # Measured 2026-12-08 on the result: 5,570 of 5,570 municipalities, 14.7 MB,
 # 0 overlapping pairs out of 16,472 neighbouring pairs; municipal area differs
 # from the full mesh by 0.04% (median), 0.44% (99th percentile), 2.5% at most,
