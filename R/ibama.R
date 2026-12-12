@@ -267,8 +267,7 @@ load_ibama <- function(dataset,
         by = "code_muni"
       ) %>%
       dplyr::mutate(
-        muni_divergent = !is.na(code_muni) & !is.na(code_muni_fonte) &
-          (as.numeric(code_muni) != as.numeric(code_muni_fonte))
+        muni_divergent = municipal_divergence(code_muni, code_muni_fonte)
       ) %>%
       tibble::as_tibble()
 

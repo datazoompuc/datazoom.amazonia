@@ -67,7 +67,8 @@ test_that("load_prodes() deletes the terra temp files it made, and only those", 
   tif <- file.path(withr::local_tempdir(), paste0(layer, ".tif"))
   terra::writeRaster(terra::rast(nrows = 40, ncols = 40, xmin = -60, xmax = -59, ymin = -5, ymax = -4, crs = "EPSG:4326", vals = 25, names = layer), tif)
   munic <- sf::st_sf(
-    code_muni = 1, name_muni = "A", code_state = 15, abbrev_state = "PA",
+    code_muni = 1500107, name_muni = "A", code_state = 15, abbrev_state = "PA",
+    name_state = "Pará", code_region = 1, name_region = "Norte",
     geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(-60, -5), c(-59, -5), c(-59, -4), c(-60, -4), c(-60, -5)))), crs = 4326)
   )
   testthat::local_mocked_bindings(
