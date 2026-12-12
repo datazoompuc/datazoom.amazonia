@@ -24,7 +24,7 @@ load_climate(
 \item{legal_amazon_only}{A \code{boolean} setting the return of Legal Amazon Data (\code{TRUE}) or Country's Data (\code{FALSE}). Defaults to \code{FALSE}}
 }
 \value{
-An \code{sf} object with the selected climate data merged onto Brazilian municipalities.
+A \code{tibble} with one row per municipality and month if \code{raw_data} is \code{FALSE}, or a cell-share \code{tibble} (\code{code_muni}, \code{cell_id}, \code{cell_share}) if \code{raw_data} is \code{TRUE}.
 }
 \description{
 Spatial data on climate variables, extracted from Climatology Lab's TerraClimate.
