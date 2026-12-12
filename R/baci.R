@@ -7,7 +7,7 @@
 #' @param time_period A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012.
 #' @param language A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.
 #'
-#' @return A \code{tibble}.
+#' @return A \code{list} of tibbles (if \code{raw_data} = \code{TRUE}) or a tibble (if \code{raw_data} = \code{FALSE}).
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -61,7 +61,7 @@ load_baci <- function(dataset = "HS92", raw_data = FALSE, time_period,
   ## Return Raw Data
 
   if (param$raw_data) {
-    return(dat)
+    return(purrr::map(dat, tibble::as_tibble))
   }
 
   ######################

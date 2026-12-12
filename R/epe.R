@@ -204,10 +204,12 @@ load_epe <- function(dataset, geo_level = "state", raw_data = FALSE, language = 
     )
 
     dat <- list(
-      openxlsx::read.xlsx(
-        temp,
-        sheet = sheets,
-        detectDates = TRUE
+      tibble::as_tibble(
+        openxlsx::read.xlsx(
+          temp,
+          sheet = sheets,
+          detectDates = TRUE
+        )
       )
     )
   } else {
@@ -360,5 +362,5 @@ load_epe <- function(dataset, geo_level = "state", raw_data = FALSE, language = 
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }

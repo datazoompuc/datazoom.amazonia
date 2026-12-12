@@ -21,7 +21,7 @@ load_ips(
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}.
+A \code{list} of tibbles (if \code{raw_data} = \code{TRUE}) or a tibble (if \code{raw_data} = \code{FALSE}).
 }
 \description{
 Loads information on the social and environmental performance of the Legal Amazon.
