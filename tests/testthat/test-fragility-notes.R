@@ -117,7 +117,11 @@ tagged_sources <- list(
   # (positional across(nome:uf, ...) + "DADO NAO CADASTRADO", Albers proj4 +
   # first-polygon-per-process municipality matching, and hardcoded DBF column
   # names).
-  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3)
+  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3),
+  # Added alongside Censo Agro's FRAGILITY_SOURCES rows: 2 tags (explicit
+  # sidra_code classifications and last_col group_id / unit 1620 / variable 216
+  # assumptions).
+  list(r_path = file.path(pkg_root, "R", "censoagro.R"), label = "R/censoagro.R", min_tags = 2)
 )
 
 for (src in tagged_sources) {

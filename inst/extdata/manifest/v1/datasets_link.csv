@@ -11,16 +11,16 @@ aneel,energy_enterprises_distributed,,,,https://dadosabertos.aneel.gov.br/datase
 aneel,energy_generation,,,,https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv,https://dadosabertos.aneel.gov.br/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel,1901-2026,municipality,,,,,aneel
 baci,HS92,,,,https://www.cepii.fr/DATA_DOWNLOAD/baci/data/BACI_HS92_V202601.zip,https://www.cepii.fr/DATA_DOWNLOAD/baci/doc/baci_webpage.html,1995-2024,country,*$year$_V202601.csv,,,202601,baci
 cempre,cempre,,,9418/c12762/117897,,https://sidra.ibge.gov.br/tabela/9418,2006-2024,"country, state, municipality",,,,,cempre
-censoagro,agricultural_area_use,,,264,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,agricultural_employees_tractors,,,265,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,agricultural_land_area,,,263,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,agricultural_producer_condition,,,280,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,animal_production,,,281,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,animal_products,,,282,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,livestock_production,,,6907,,https://sidra.ibge.gov.br/tabela/6907,2017,municipality,,,,,
-censoagro,vegetable_production_area,,,283,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,vegetable_production_permanent,,,1730,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
-censoagro,vegetable_production_temporary,,,1731,,https://sidra.ibge.gov.br/pesquisa/censo-agropecuario/series-temporais,"1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,
+censoagro,agricultural_area_use,,,264/c222/all,,https://sidra.ibge.gov.br/tabela/264,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,agricultural_employees_tractors,,,265,,https://sidra.ibge.gov.br/tabela/265,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,agricultural_land_area,,,263/c220/all,,https://sidra.ibge.gov.br/tabela/263,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,agricultural_producer_condition,,,280/c12441/all,,https://sidra.ibge.gov.br/tabela/280,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,animal_production,,,281/c12443/all,,https://sidra.ibge.gov.br/tabela/281,"1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,animal_products,,,282/c12444/all,,https://sidra.ibge.gov.br/tabela/282,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,livestock_production,,,6907/c12443/110056,,https://sidra.ibge.gov.br/tabela/6907,2017,municipality,,,,,censoagro
+censoagro,vegetable_production_area,,,283/c12445/all,,https://sidra.ibge.gov.br/tabela/283,"1920, 1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,vegetable_production_permanent,,,1730/c227/all,,https://sidra.ibge.gov.br/tabela/1730,"1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
+censoagro,vegetable_production_temporary,,,1731/c226/all,,https://sidra.ibge.gov.br/tabela/1731,"1940, 1950, 1960, 1970, 1975, 1980, 1985, 1995, 2006","country, state",,,,,censoagro
 comex,export_mun,,,,https://balanca.mdic.gov.br/balanca/bd/comexstat-bd/mun/EXP_$year$_MUN.csv,https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/base-de-dados-bruta,1997-2026,,,,,,comex
 comex,export_prod,,,,https://balanca.mdic.gov.br/balanca/bd/comexstat-bd/ncm/EXP_$year$.csv,https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/base-de-dados-bruta,1997-2026,,,,,,comex
 comex,import_mun,,,,https://balanca.mdic.gov.br/balanca/bd/comexstat-bd/mun/IMP_$year$_MUN.csv,https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/base-de-dados-bruta,1997-2026,,,,,,comex

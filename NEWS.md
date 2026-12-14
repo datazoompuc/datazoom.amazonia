@@ -1,5 +1,9 @@
 # datazoom.amazonia (development version)
 
+  * Fixed: `load_censoagro()` could stop with `Error in Download.` on networks where IBGE answers an anti-bot page (HTTP 403) instead of the table description it used to look up first. It now requests the same tables directly without that lookup.
+
+  * Fixed: `load_censoagro()` returned list-columns for `"agricultural_land_area"`, `"agricultural_area_use"`, and `"agricultural_producer_condition"` because the classification column was not renamed to `group_id` before pivoting. They now return one row per classification group, like the other datasets.
+
   * Added: `datasets_link()` now reports the process-filing year spans for `load_sigmine()`'s datasets (`1934-2026` for `"sigmine_active"` and `1935-2026` for `"sigmine_inactive"`). Because `load_sigmine()` takes no time argument, these are the years the mining processes were filed, not years a user can filter by.
 
   * Changed: `load_mapbiomas()` now stops with a clear error for the combinations whose source file MapBiomas no longer serves, instead of failing on the download: `"mapbiomas_transition"` at `geo_level = "municipality"` (no newer collection publishes municipality-level transitions; `"biome"` still works), `"mapbiomas_water"` at `geo_level = "state"` (`"municipality"` and `"biome"` still work), and `"mapbiomas_irrigation"` at every level.
