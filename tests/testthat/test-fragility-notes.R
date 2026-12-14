@@ -117,7 +117,10 @@ tagged_sources <- list(
   # (positional across(nome:uf, ...) + "DADO NAO CADASTRADO", Albers proj4 +
   # first-polygon-per-process municipality matching, and hardcoded DBF column
   # names).
-  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3)
+  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3),
+  # Added alongside IMAZON's FRAGILITY_SOURCES row: 1 tag (Drive sf .rds
+  # columns and literal Front_2020 rename).
+  list(r_path = file.path(pkg_root, "R", "imazon.R"), label = "R/imazon.R", min_tags = 1)
 )
 
 for (src in tagged_sources) {

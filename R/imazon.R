@@ -66,6 +66,12 @@ load_imazon <- function(dataset = "imazon_shp", raw_data = FALSE, language = "en
   ## Data Engineering ##
   ######################
 
+  # FRAGILE: reads a frozen sf .rds ("imazon.rds") from Google Drive
+  # (`1JHc2J_U8VXHVuWVsi8wVBnNzZ37y1ehv`) assuming a valid sf geometry column
+  # and five literal attribute names: `CD_GEOCMU` (numeric once coerced),
+  # `NM_MUNICIP`, `Area`, `UF`, and the vintage-stamped `Front_2020`.
+  # Re-verified every run by actions/scrapers/resolve_imazon.R.
+
   # Dropping geometry column
 
   dat <- dat %>%
