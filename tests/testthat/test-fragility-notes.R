@@ -117,7 +117,10 @@ tagged_sources <- list(
   # (positional across(nome:uf, ...) + "DADO NAO CADASTRADO", Albers proj4 +
   # first-polygon-per-process municipality matching, and hardcoded DBF column
   # names).
-  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3)
+  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3),
+  # Added alongside IEMA's FRAGILITY_SOURCES row: 1 tag (Drive .xlsx 2-column
+  # schema and "CITY (UF)" row extraction).
+  list(r_path = file.path(pkg_root, "R", "iema.R"), label = "R/iema.R", min_tags = 1)
 )
 
 for (src in tagged_sources) {
