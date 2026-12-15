@@ -55,23 +55,27 @@ load_censoagro <- function(dataset, raw_data = FALSE,
   param$time_period <- time_period
   param$language <- language
 
+  if (is.numeric(param$dataset)) {
+    known <- sidra_dataset_of_table(param$source, param$dataset)
+    if (!is.null(known)) {
+      param$dataset <- known
+    }
+  }
+
   if (!is.numeric(param$dataset)) {
     raw_code <- datasets_link(source = param$source, dataset = param$dataset) %>%
       purrr::pluck("sidra_code")
     code_parts <- sidra_code_parts(raw_code)
+    param$code <- code_parts$table
+    param$classific <- code_parts$classific
+    param$category <- code_parts$category
   } else {
-    matched_ds <- sidra_dataset_of_table(param$source, param$dataset)
-    if (!is.null(matched_ds)) {
-      raw_code <- datasets_link(source = param$source, dataset = matched_ds) %>%
-        purrr::pluck("sidra_code")
-      code_parts <- sidra_code_parts(raw_code)
-    } else {
-      code_parts <- sidra_code_parts(as.character(param$dataset))
-    }
+    # Unlisted SIDRA table number: keep sidra_download()'s legacy default
+    # (classific = "all", category = "all") instead of dropping classifications.
+    param$code <- param$dataset
+    param$classific <- "all"
+    param$category <- "all"
   }
-  param$code <- code_parts$table
-  param$classific <- code_parts$classific
-  param$category <- code_parts$category
 
   # check if dataset and time_period are valid
 

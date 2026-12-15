@@ -343,10 +343,11 @@ sidra_get_table <- function(x, geo, period, geo.filter = NULL, classific = "all"
 # table 74, classification "c80", category list("all"); a bare "94" (a table
 # with no classification) -> classific and category NULL. The grammar is also
 # read by the actions/ resolvers (resolve_pam.R's pam_parse_code(), resolve_ppm.R's
-# ppm_parse_code(), resolve_pibmunic.R's pibmunic_parse_code()): those scripts never
-# load the package, so each keeps its own parser, and each resolver's test
-# (test-pam-resolver.R, test-ppm-resolver.R, test-pibmunic-resolver.R) fails if its
-# parser disagrees with this one.
+# ppm_parse_code(), resolve_pibmunic.R's pibmunic_parse_code(), resolve_censoagro.R's
+# censoagro_parse_code()): those scripts never load the package, so each keeps its
+# own parser, and each resolver's test (test-pam-resolver.R, test-ppm-resolver.R,
+# test-pibmunic-resolver.R, test-censoagro-resolver.R) fails if its parser disagrees
+# with this one.
 sidra_code_parts <- function(code) {
   parts <- strsplit(code, "/", fixed = TRUE)[[1]]
   classified <- length(parts) > 1
