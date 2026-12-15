@@ -69,7 +69,8 @@ load_imazon <- function(dataset = "imazon_shp", raw_data = FALSE, language = "en
   # Dropping geometry column
 
   dat <- dat %>%
-    sf::st_drop_geometry()
+    sf::st_drop_geometry() %>%
+    tibble::as_tibble()
 
   # Converting municipality codes into numeric
 
@@ -105,5 +106,5 @@ load_imazon <- function(dataset = "imazon_shp", raw_data = FALSE, language = "en
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }

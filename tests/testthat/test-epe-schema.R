@@ -102,3 +102,41 @@ test_that("every (uf, ano) key has all 16 fonte columns populated -- no partial 
   expect_equal(length(value_cols), 16)
   expect_true(all(!is.na(as.matrix(out[value_cols]))))
 })
+
+test_that("load_epe() returns tibbles for openxlsx-backed datasets (#389)", {
+  fixture_df <- data.frame(
+    Data = "20240101",
+    DataExcel = as.Date("2024-01-01"),
+    UF = "AM",
+    Regiao = "Norte",
+    Sistema = "Isolado",
+    Classe = "Residencial",
+    TipoConsumidor = "Cativo",
+    Consumo = 123.4,
+    Consumidores = 10L,
+    DataVersao = "2024-02-01",
+    stringsAsFactors = FALSE
+  )
+
+  tmp_xlsx <- tempfile(fileext = ".xlsx")
+  withr::defer(unlink(tmp_xlsx))
+  sheet_name <- dataset_field("epe", "consumer_energy_consumption", "sheet", geo_level = "state")
+  wb <- openxlsx::createWorkbook()
+  openxlsx::addWorksheet(wb, sheet_name)
+  openxlsx::writeData(wb, sheet_name, fixture_df)
+  openxlsx::saveWorkbook(wb, tmp_xlsx, overwrite = TRUE)
+
+  testthat::local_mocked_bindings(
+    download.file = function(url, destfile, ...) {
+      file.copy(tmp_xlsx, destfile, overwrite = TRUE)
+      0L
+    },
+    .package = "utils"
+  )
+
+  raw_out <- load_epe(dataset = "consumer_energy_consumption", geo_level = "state", raw_data = TRUE)
+  expect_s3_class(raw_out[[1]], "tbl_df")
+
+  clean_out <- load_epe(dataset = "consumer_energy_consumption", geo_level = "state", raw_data = FALSE, language = "eng")
+  expect_s3_class(clean_out, "tbl_df")
+})

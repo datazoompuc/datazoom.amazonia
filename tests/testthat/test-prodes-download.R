@@ -80,9 +80,40 @@ test_that("load_prodes() deletes the terra temp files it made, and only those", 
   expect_gt(length(users_files), 0)
 
   out <- suppressMessages(load_prodes(dataset = "deforestation", time_period = 2025))
+  expect_s3_class(out, "tbl_df")
+  expect_false(inherits(out, "data.table"))
   expect_equal(nrow(out), 1)
   expect_setequal(terra::tmpFiles(), users_files)
   expect_equal(terra::values(users_raster)[, 1], c(2, 4, 6, 8))
+})
+
+test_that("load_prodes() returns a tibble even when geo_municipalities carries data.table class (#389)", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("units")
+  clear_download_cache()
+
+  tif <- file.path(withr::local_tempdir(), paste0(layer, ".tif"))
+  terra::writeRaster(
+    terra::rast(nrows = 40, ncols = 40, xmin = -60, xmax = -59, ymin = -5, ymax = -4, crs = "EPSG:4326", vals = 25, names = layer),
+    tif
+  )
+  munic <- sf::st_sf(
+    code_muni = 1500107, name_muni = "Abaetetuba", code_state = 15, abbrev_state = "PA",
+    name_state = "Para", code_region = 1, name_region = "Norte",
+    geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(-60, -5), c(-59, -5), c(-59, -4), c(-60, -4), c(-60, -5)))), crs = 4326)
+  )
+  # Reproduce real data-raw/geo_municipalities.rds class vector ("sf", "data.table", "data.frame")
+  class(munic) <- c("sf", "data.table", "data.frame")
+
+  testthat::local_mocked_bindings(
+    external_download = function(dataset, source, ...) if (source == "prodes") terra::rast(tif) else munic
+  )
+
+  for (lang in c("eng", "pt")) {
+    out <- suppressMessages(load_prodes(dataset = "deforestation", time_period = 2025, language = lang))
+    expect_s3_class(out, "tbl_df")
+    expect_false(inherits(out, "data.table"))
+  }
 })
 
 test_that("a zip without the expected raster stops with a clear error", {

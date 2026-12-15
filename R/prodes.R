@@ -162,7 +162,8 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
       area_km2 = sf::st_area(.),
       area_km2 = units::set_units(area_km2, km^2)
     ) %>%
-    sf::st_drop_geometry()
+    sf::st_drop_geometry() %>%
+    tibble::as_tibble()
 
   # reading layers of the raster
 
@@ -283,7 +284,7 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
   ## Return data ##
   #################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 # ---- PRODES raster legend --------------------------------------------------
