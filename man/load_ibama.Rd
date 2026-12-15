@@ -16,7 +16,7 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}.
+A \code{list} of tibbles (if \code{raw_data} = \code{TRUE}) or a tibble (if \code{raw_data} = \code{FALSE}).
 }
 \description{
 Loads information on environmental fines in the Amazon region
