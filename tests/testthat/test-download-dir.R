@@ -30,7 +30,12 @@ test_that("with the cache off, a download never reads another source's extracted
     sigmine_inactive = make_shp_zip(work, "sigmine_inactive_layer")
   )
   testthat::local_mocked_bindings(
-    perform_download = function(path, temp, download_method, dataset, ...) file.copy(zips[[dataset]], temp, overwrite = TRUE)
+    # perform_download() gets the URL, not the dataset: the two SIGMINE
+    # datasets differ by file name (BRASIL.zip, PROCESSOS_INATIVOS.zip).
+    perform_download = function(path, temp, ...) {
+      dataset <- if (grepl("INATIVOS", path, fixed = TRUE)) "sigmine_inactive" else "sigmine_active"
+      file.copy(zips[[dataset]], temp, overwrite = TRUE)
+    }
   )
 
   # sigmine_active first, cached: its shapefile now sits under tempdir()/datazoom-cache/
