@@ -6,7 +6,7 @@
 #' @inheritParams load_baci
 #' @param legal_amazon_only A \code{boolean} setting the return of Legal Amazon Data (\code{TRUE}) or Country's Data (\code{FALSE}). Defaults to \code{FALSE}
 #'
-#' @return A \code{tibble} with one row per municipality and month if \code{raw_data} is \code{FALSE}, or a cell-share \code{tibble} (\code{code_muni}, \code{cell_id}, \code{cell_share}) if \code{raw_data} is \code{TRUE}.
+#' @return A \code{tibble} with one row per municipality and month if \code{raw_data} is \code{FALSE}: the mean of the TerraClimate cells, each weighted by the exact fraction of it inside the municipality. If \code{raw_data} is \code{TRUE}, one row per municipality and cell, with one column per month (e.g. \code{precipitation_2020_01}), \code{cell_id} and \code{cell_share} (\code{id_celula} and \code{fracao_celula} with \code{language = "pt"}), the fraction of the cell inside the municipality, from which the treated value is \code{sum(value * cell_share) / sum(cell_share)} over non-missing cells.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -180,59 +180,77 @@ load_climate <- function(dataset, raw_data = FALSE,
 
   names(time) <- seq_along(time)
 
-  ## Return Raw Data (cell-level shares)
-
-  if (param$raw_data) {
-    return(raster_cell_shares(dat, map))
-  }
-
   ######################
   ## Data Engineering ##
   ######################
 
-  dat <- raster_municipal_extract(
-    dat,
-    map,
-    fun = "mean",
-    weights = TRUE,
-    na.rm = TRUE
-  )
-
-  ## Reshaping data
+  # raw_data = TRUE: one row per municipality and cell, with the fraction of
+  # the cell inside the municipality (cell_share) and one column per month
+  # (kept wide: long, it is about 5 million rows a year for the Legal Amazon
+  # alone). Otherwise the mean of the cells weighted by that same fraction:
+  # every TerraClimate variable is a per-area quantity (temperature, a depth
+  # in mm, a flux, an index), so the municipal value is a weighted mean, never
+  # a sum. sum(value * cell_share) / sum(cell_share) over a municipality's
+  # non-missing cells reproduces the treated value.
 
   # FRAGILE: relies on terra naming the NCSS file's layers "<code>_1", ...,
   # "<code>_<n>" in time order (verified live 2026-10-19: tmax_1..tmax_12,
   # q_1.., PDSI_1.., def_1..) -- that is what lets names(time) <- seq_along(time)
-  # above and the recode() below turn a layer index back into a date. The
-  # columns are picked with starts_with(<code>), which matches by PREFIX and
-  # ignores case: a column of geo_municipalities that ever starts with the
-  # code (a "q..." or "def..." one, say) would be silently pivoted as if it
-  # were a month, and a different layer naming would leave every date NA.
-  dat <- dat %>%
-    tidyr::pivot_longer(dplyr::starts_with(param$dataset_code),
-      names_prefix = paste0(param$dataset_code, "_"),
-      names_to = "date",
-      values_to = param$dataset
+  # above, the renaming of the raw month columns and the recode() below turn a
+  # layer index back into a date. The treated columns are picked with
+  # starts_with(<code>), which matches by PREFIX and ignores case: a column of
+  # geo_municipalities that ever starts with the code (a "q..." or "def..."
+  # one, say) would be silently pivoted as if it were a month, and a different
+  # layer naming would leave every date NA.
+
+  if (param$raw_data) {
+    dat <- raster_cell_shares(dat, map)
+
+    # "<code>_<i>" -> "<dataset>_<YYYY>_<MM>", e.g. precipitation_2020_01
+    month_cols <- grep(paste0("^", param$dataset_code, "_[0-9]+$"), names(dat))
+    layer_index <- sub(paste0("^", param$dataset_code, "_"), "", names(dat)[month_cols])
+    names(dat)[month_cols] <- paste0(param$dataset, "_", format(time[layer_index], "%Y_%m"))
+  } else {
+    dat <- raster_municipal_extract(
+      dat,
+      map,
+      fun = "mean",
+      na.rm = TRUE
     )
 
-  ## Restoring correct dates
+    ## Reshaping data
 
-  dat <- dat %>%
-    dplyr::mutate(
-      date = dplyr::recode(date, !!!time)
-    )
+    dat <- dat %>%
+      tidyr::pivot_longer(dplyr::starts_with(param$dataset_code),
+        names_prefix = paste0(param$dataset_code, "_"),
+        names_to = "date",
+        values_to = param$dataset
+      )
+
+    ## Restoring correct dates
+
+    dat <- dat %>%
+      dplyr::mutate(
+        date = dplyr::recode(date, !!!time)
+      )
+  }
 
   ################################
   ## Harmonizing Variable Names ##
   ################################
 
+  # same municipality columns as load_prodes(), load_sigmine(), load_deter()
+  # and load_degrad()
   if (param$language == "eng") {
     dat_mod <- dat %>%
       dplyr::rename(dplyr::any_of(c(
         municipality_code = "code_muni",
         municipality = "name_muni",
+        state_code = "code_state",
         state = "abbrev_state",
-        state_code = "code_state"
+        state_name = "name_state",
+        region_code = "code_region",
+        region_name = "name_region"
       )))
   }
   if (param$language == "pt") {
@@ -240,8 +258,13 @@ load_climate <- function(dataset, raw_data = FALSE,
       dplyr::rename(dplyr::any_of(c(
         cod_municipio = "code_muni",
         municipio = "name_muni",
+        cod_uf = "code_state",
         uf = "abbrev_state",
-        cod_uf = "code_state"
+        nome_uf = "name_state",
+        cod_regiao = "code_region",
+        nome_regiao = "name_region",
+        id_celula = "cell_id",
+        fracao_celula = "cell_share"
       )))
   }
 
