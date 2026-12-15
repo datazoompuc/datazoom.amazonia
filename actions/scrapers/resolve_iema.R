@@ -4,23 +4,40 @@
 # 2018 reference data) has no upstream tabular download: the institute's
 # publication page (https://energiaeambiente.org.br/produto/
 # amazonia-legal-quem-esta-sem-energia-eletrica) distributes only a PDF report.
-# The `.xlsx` loaded by R/iema.R (`AMAZONIA_nao_atendidos.xlsx`, 17,856 bytes)
-# lives on Datazoom's own Google Drive (`datazoom@econ.puc-rio.br`, created
-# 2022-06-29 alongside commit b7723f4 which added load_iema()).
+# The `.xlsx` loaded by R/iema.R (`AMAZONIA_nao_atendidos.xlsx`) lives on
+# Datazoom's own Google Drive (`datazoom@econ.puc-rio.br`).
 #
-# Because there is no publisher-maintained spreadsheet upstream to follow, this
-# resolver performs pure VERIFICATION:
+# VERIFIED LIVE (2026-12-13):
+#   - Google Drive file ID `10JMRtzu3k95vl8cQmHkVMQ9nJovvIeNl`:
+#       name:         AMAZONIA_nao_atendidos.xlsx
+#       size:         17,856 bytes
+#       owner:        datazoom@econ.puc-rio.br
+#       createdTime:  2022-06-29T16:50:25.674Z (same day load_iema() was added)
+#       modifiedTime: 2022-06-01T20:23:45.000Z
+#       md5Checksum:  750e07bebd1be117a3e3bbc82335c72a (matches local tools::md5sum)
+#       trashed:      FALSE
+#   - Upstream page https://energiaeambiente.org.br/produto/amazonia-legal-quem-esta-sem-energia-eletrica
+#     still publishes only the PDF study (no spreadsheet download).
+#   - Workbook layout: 1 sheet ("Planilha1"), 345 rows x 2 columns (`MUNICÍPIO`,
+#     `POPULAÇÃO NÃO ATENDIDA`), 335 municipality rows formatted as "CITY (UF)"
+#     spanning all 9 Legal Amazon UFs plus 10 summary/total rows without
+#     parentheses (which R/iema.R filters out via tidyr::drop_na(uf)).
+#
+# Because there is no publisher-maintained spreadsheet upstream to follow and
+# the workbook carries no year column (frozen 2018 study, exempt in
+# manifest_validate.R's AVAILABLE_TIME_EXEMPT), this resolver performs pure
+# VERIFICATION:
 #   1. Confirm the Drive file is reachable without authentication, not trashed,
 #      and reports a valid md5Checksum.
 #   2. Download the workbook via googledrive::drive_download() and verify the
 #      local MD5 matches Drive's md5Checksum.
 #   3. Read the workbook via readxl::read_xlsx() and verify the exact layout
-#      R/iema.R relies on: sheet present, cleaned columns `municipio` and
-#      `populacao_nao_atendida`, non-negative numeric values with zero NAs,
-#      and "CITY (UF)" municipality entries covering all 9 Legal Amazon states.
+#      R/iema.R relies on after janitor::make_clean_names(): sheet present,
+#      cleaned columns `municipio` and `populacao_nao_atendida`, non-negative
+#      numeric values with zero NAs, and "CITY (UF)" municipality entries
+#      covering all 9 Legal Amazon states.
 #   4. Emit `version` = md5Checksum so any replacement/corruption of the Drive
-#      object becomes visible in the weekly diff, alongside `docs_url` and
-#      `available_time` ("2018").
+#      object becomes visible in the weekly diff, alongside `docs_url`.
 
 IEMA_DOCS_URL <- "https://energiaeambiente.org.br/produto/amazonia-legal-quem-esta-sem-energia-eletrica"
 IEMA_REQUIRED_COLS <- c("municipio", "populacao_nao_atendida")
@@ -41,21 +58,6 @@ iema_extract_drive_id <- function(url) {
     return(hit[2L])
   }
   stop("iema_extract_drive_id(): could not extract Drive file id from URL: ", url)
-}
-
-# Standalone ASCII/lowercase/underscore name normalizer matching janitor::clean_names()
-# for Portuguese spreadsheet headers without depending on janitor in actions/.
-iema_clean_names <- function(nms) {
-  x <- sub("^\ufeff", "", nms)
-  x <- chartr(
-    "\u00e1\u00e0\u00e2\u00e3\u00e4\u00e9\u00e8\u00ea\u00eb\u00ed\u00ec\u00ee\u00ef\u00f3\u00f2\u00f4\u00f5\u00f6\u00fa\u00f9\u00fb\u00fc\u00e7\u00c1\u00c0\u00c2\u00c3\u00c4\u00c9\u00c8\u00ca\u00cb\u00cd\u00cc\u00ce\u00cf\u00d3\u00d2\u00d4\u00d5\u00d6\u00da\u00d9\u00db\u00dc\u00c7",
-    "aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC",
-    x
-  )
-  x <- tolower(x)
-  x <- gsub("[^a-z0-9]+", "_", x)
-  x <- gsub("_+", "_", x)
-  gsub("^_|_$", "", x)
 }
 
 # Validates that `xlsx_path` satisfies all structural assumptions made by R/iema.R.
@@ -79,7 +81,7 @@ iema_verify_workbook <- function(xlsx_path) {
     stop("iema_verify_workbook(): sheet '", sheets[1L], "' has zero rows.")
   }
 
-  cols <- iema_clean_names(names(df))
+  cols <- janitor::make_clean_names(names(df))
   missing_cols <- setdiff(IEMA_REQUIRED_COLS, cols)
   if (length(missing_cols) > 0L) {
     stop(
@@ -94,6 +96,8 @@ iema_verify_workbook <- function(xlsx_path) {
     stop("iema_verify_workbook(): populacao_nao_atendida must be non-negative numeric with no NAs.")
   }
 
+  # Matches R/iema.R's `stringr::str_extract(municipio, "(?<=\\().+?(?=\\))")`:
+  # grabs the first parenthesised group per row.
   muni_col <- as.character(df[[match("municipio", cols)]])
   uf_matches <- regmatches(muni_col, regexec("\\(([^()]+)\\)", muni_col, perl = TRUE))
   ufs <- vapply(uf_matches, function(m) if (length(m) >= 2L) toupper(trimws(m[2L])) else NA_character_, character(1))
@@ -125,6 +129,9 @@ iema_verify_workbook <- function(xlsx_path) {
   )
 }
 
+# Returns list(name, size, md5, trashed). Validation of `trashed` and empty
+# `md5` lives once in resolve_iema() so mocked `meta_fn` in tests goes through
+# the exact same guards.
 iema_fetch_drive_meta <- function(drive_id) {
   googledrive::drive_deauth()
   meta <- tryCatch(
@@ -141,17 +148,10 @@ iema_fetch_drive_meta <- function(drive_id) {
     stop("resolve_iema(): Drive returned unexpected metadata row count for ", drive_id)
   }
   resource <- meta$drive_resource[[1L]]
-  if (isTRUE(resource$trashed)) {
-    stop("resolve_iema(): Google Drive file ", drive_id, " is trashed.")
-  }
-  drive_md5 <- resource$md5Checksum
-  if (is.null(drive_md5) || !is.character(drive_md5) || !nzchar(drive_md5)) {
-    stop("resolve_iema(): Google Drive reported no md5Checksum for ", drive_id)
-  }
   list(
     name = if (is.null(resource$name)) "" else resource$name,
     size = if (is.null(resource$size)) "" else resource$size,
-    md5 = tolower(drive_md5),
+    md5 = if (is.null(resource$md5Checksum)) "" else tolower(as.character(resource$md5Checksum)),
     trashed = isTRUE(resource$trashed)
   )
 }
@@ -176,8 +176,10 @@ resolve_iema <- function(rows,
       "cannot tell which datasets to update. Check the resolver column."
     )
   }
-  if (!requireNamespace("googledrive", quietly = TRUE) || !requireNamespace("readxl", quietly = TRUE)) {
-    stop("resolve_iema() needs the 'googledrive' and 'readxl' packages.")
+  for (pkg in c("googledrive", "readxl", "janitor")) {
+    if (!requireNamespace(pkg, quietly = TRUE)) {
+      stop("resolve_iema() needs the '", pkg, "' package.")
+    }
   }
   if (nrow(rows) != 1L || !identical(rows$dataset[1L], "iema")) {
     stop("resolve_iema(): expected exactly one row for dataset 'iema'.")
@@ -220,7 +222,6 @@ resolve_iema <- function(rows,
     year = r$year,
     url = url,
     docs_url = IEMA_DOCS_URL,
-    available_time = "2018",
     version = drive_md5,
     resolver = "iema"
   )

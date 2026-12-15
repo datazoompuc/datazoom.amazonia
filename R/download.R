@@ -487,8 +487,11 @@ perform_download <- function(path, temp, download_method, source, quiet = TRUE) 
     utils::download.file(url = path, destfile = temp, method = "curl", quiet = quiet)
   }
   if (download_method == "googledrive") {
-    if (!googledrive::drive_has_token() && !interactive()) {
-      googledrive::drive_deauth()
+    if (!interactive() && !googledrive::drive_has_token()) {
+      tryCatch(
+        googledrive::drive_auth(),
+        error = function(e) googledrive::drive_deauth()
+      )
     }
     message("Please follow the steps from `googledrive` package to download the data. This may take a while.\nIn case of authentication errors, run vignette(\"GOOGLEDRIVE\").")
     googledrive::drive_download(path, path = temp, overwrite = TRUE)

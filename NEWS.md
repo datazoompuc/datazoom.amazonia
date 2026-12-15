@@ -1,6 +1,6 @@
 # datazoom.amazonia (development version)
 
-  * Fixed: `load_iema()` failed in non-interactive sessions without Google credentials even though the file is public; it now falls back to unauthenticated access via `googledrive::drive_deauth()`.
+  * Fixed: Google Drive-backed loaders (`load_iema()`, `load_imazon()`) failed in non-interactive sessions without configured credentials even though their files are public; they now attempt `googledrive::drive_auth()` first (preserving configured service accounts / OAuth tokens) and fall back to unauthenticated access via `googledrive::drive_deauth()` if no credentials are available.
 
   * Added: `datasets_link()` now reports the process-filing year spans for `load_sigmine()`'s datasets (`1934-2026` for `"sigmine_active"` and `1935-2026` for `"sigmine_inactive"`). Because `load_sigmine()` takes no time argument, these are the years the mining processes were filed, not years a user can filter by.
 
