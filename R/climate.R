@@ -195,10 +195,16 @@ load_climate <- function(dataset, raw_data = FALSE,
 
   base::message("Downloading Brazilian map data")
 
+  # geo_municipalities carries class c("sf", "data.table", "data.frame");
+  # round-tripping through as_tibble() drops "data.table" and makes the sf
+  # attribute table a tbl_df (including for raw_data = TRUE, which returns
+  # before pivot_longer()).
   map <- external_download(
     dataset = "geo_municipalities",
     source = "internal"
-  )
+  ) %>%
+    tibble::as_tibble() %>%
+    sf::st_as_sf()
 
   ## Filtering for Legal Amazon
 

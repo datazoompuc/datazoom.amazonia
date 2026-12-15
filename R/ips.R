@@ -6,7 +6,7 @@
 #' @param time_period Year to download. Can be 2014, 2018, 2021, 2023, or a vector with some combination thereof
 #' @inheritParams load_baci
 #'
-#' @return A \code{tibble}.
+#' @return A \code{list} of tibbles (if \code{raw_data} = \code{TRUE}) or a tibble (if \code{raw_data} = \code{FALSE}).
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -116,11 +116,8 @@ load_ips <- function(dataset = "all", raw_data = FALSE,
   )
 
   if (param$raw_data) {
-    # converting into a dataframe
-
-    colnames <- dat[[1]] %>% colnames()
-    dat <- dat %>% as.data.frame()
-    colnames(dat) <- colnames
+    dat <- purrr::map(dat, tibble::as_tibble)
+    names(dat) <- param$time_period
 
     return(dat)
   }
@@ -382,7 +379,7 @@ load_ips <- function(dataset = "all", raw_data = FALSE,
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 #' Match requested IPS years to the workbook's own tab names.
