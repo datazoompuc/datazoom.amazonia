@@ -133,5 +133,7 @@ FRAGILITY_SOURCES <- list(
   # harmless, and cheaper than touching build_manifest.R's matching.
   list(changed_prefix = "comex_dic", r_path = file.path("R", "comex.R"), label = "R/comex.R", treat_fn = "load_br_trade()"),
   list(changed_prefix = "degrad", r_path = file.path("R", "degrad.R"), label = "R/degrad.R", treat_fn = "load_degrad()"),
-  list(changed_prefix = "sigmine", r_path = file.path("R", "sigmine.R"), label = "R/sigmine.R", treat_fn = "load_sigmine()")
+  list(changed_prefix = "sigmine", r_path = file.path("R", "sigmine.R"), label = "R/sigmine.R", treat_fn = "load_sigmine()"),
+  list(changed_prefix = "iema", r_path = file.path("R", "iema.R"), label = "R/iema.R", treat_fn = "load_iema()"),
+  list(changed_prefix = "iema", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "perform_download()")
 )

@@ -66,6 +66,12 @@ load_iema <- function(dataset = "iema", raw_data = FALSE, language = "eng") {
   ## Cleaning ##
   ##############
 
+  # FRAGILE: reads a single .xlsx ("AMAZONIA_nao_atendidos.xlsx") from
+  # Datazoom's Google Drive (`10JMRtzu3k95vl8cQmHkVMQ9nJovvIeNl`, 2018 IEMA
+  # study). After janitor::clean_names() it assumes two columns (`municipio`,
+  # `populacao_nao_atendida`) where municipality rows use the "CITY NAME (UF)"
+  # format and summary rows without parentheses are dropped via drop_na(uf).
+  # Re-verified every run by actions/scrapers/resolve_iema.R.
   dat <- dat %>%
     janitor::clean_names() %>%
     dplyr::mutate( # removing accents from municipality names
