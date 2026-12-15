@@ -859,6 +859,21 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
     }
     if (source == "sigmine") {
       options(timeout = max(1000, getOption("timeout")))
+      # Through the external curl and wget programs download.file() sends no
+      # User-Agent of R's, and ANM's firewall answers 403 to theirs (checked
+      # 2026-12-14; R's own default is accepted). curl then saves the block page
+      # as the zip without an error, and the only symptom is "No shapefile
+      # found" further down -- so say why before downloading.
+      method <- getOption("download.file.method", "auto")
+      if (method %in% c("curl", "wget")) {
+        warning(
+          "options(download.file.method = \"", method, "\") is set, and ANM's ",
+          "server refuses downloads made with ", method, ", so this one is likely ",
+          "to fail. Run options(download.file.method = \"libcurl\") and call ",
+          "load_sigmine() again.",
+          call. = FALSE, immediate. = TRUE
+        )
+      }
     }
     if (source == "ibama") {
       download_method <- "curl"

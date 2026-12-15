@@ -1,5 +1,7 @@
 # datazoom.amazonia (development version)
 
+  * Added: `load_sigmine()` now warns, before downloading, when `options(download.file.method)` is `"curl"` or `"wget"`. ANM's server refuses downloads made with those external programs, and with `"curl"` the only symptom was `No shapefile found in the downloaded SIGMINE archive`. The warning says to set the method to `"libcurl"`. Nothing changes if you have not set this option.
+
   * Added: `datasets_link()` now reports the process-filing year spans for `load_sigmine()`'s datasets (`1934-2026` for `"sigmine_active"` and `1935-2026` for `"sigmine_inactive"`). Because `load_sigmine()` takes no time argument, these are the years the mining processes were filed, not years a user can filter by.
 
   * Changed: `load_mapbiomas()` now stops with a clear error for the combinations whose source file MapBiomas no longer serves, instead of failing on the download: `"mapbiomas_transition"` at `geo_level = "municipality"` (no newer collection publishes municipality-level transitions; `"biome"` still works), `"mapbiomas_water"` at `geo_level = "state"` (`"municipality"` and `"biome"` still work), and `"mapbiomas_irrigation"` at every level.
