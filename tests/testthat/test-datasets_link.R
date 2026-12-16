@@ -375,9 +375,10 @@ fixture <- fixture %>%
 # datasets_link():
 #   * url: the per-state `$state$` CSVs on dadosabertos.ibama.gov.br, which IBAMA stopped
 #     updating on 2026-04-20, -> IBAMA's national zip of each (Azure Blob Storage), which holds
-#     one CSV per state and was current on 2026-12-02. The name of a state's CSV in the zip is the row's
-#     new archive_file, not a datasets_link() column. docs_url, resolver and available_time
-#     are unchanged.
+#     one CSV per state and was current on 2026-12-02. available_time stays blank (the rows are in
+#     manifest_validate.R's AVAILABLE_TIME_EXEMPT). docs_url (the portal's dataset page), resolver
+#     and archive_file (the name of a state's CSV in the zip) were populated too (not
+#     datasets_link() columns, so only the per-field matrix sees them).
 fixture <- fixture %>%
   dplyr::mutate(
     url = dplyr::case_when(

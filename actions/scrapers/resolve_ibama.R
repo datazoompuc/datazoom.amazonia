@@ -87,7 +87,9 @@
 #      (collected_fines, 1,593,645 rows) and 13 (distributed_fines, 726,382 rows), the same header
 #      in all 27 files; every date dd/mm/yyyy and the last column a dd/mm/yyyy HH:MM stamp; all 5.5
 #      million money values Brazilian numbers ("1.185.000", "15.002,7"); UF the state of the file in
-#      every row; no municipality code (names in capitals, without accents).
+#      every row; no municipality code (names in capitals, without accents). Read in a session whose
+#      text encoding is not UTF-8, fread() returned the accented names garbled (4,107 of the 18,000
+#      names of Acre's collected fines, 2026-11-30), so R/ibama.R tells it the files are UTF-8.
 #
 #   7. WHY NOT THE PER-STATE FILES (read until 2026-12-02,
 #      dadosabertos.ibama.gov.br/dados/SICAFI/$state$/...): IBAMA stopped updating them on
@@ -122,14 +124,43 @@
 #      (2026-11-30 and 2026-12-02), and 90 days is slack on purpose.
 #
 #  11. available_time IS NOT REFRESHED (manifest_validate.R's AVAILABLE_TIME_EXEMPT lists the two
-#      rows). load_ibama() has no time_period, so the cell would only inform, and deriving it needs
-#      both zips downloaded (53 MB, 540 MB unzipped) every run and a rule for the typing errors in
-#      the dates (Data Auto has years 997 and 1195, Data Pagamento 2919). The zips make it much
-#      cheaper than the per-state files did; it is still not done here.
+#      rows), and the reason is not the one of point 4. These fines HAVE years (Data Auto, from as
+#      early as 1977 to 2026), so the exemption's usual ground, "no years", does not hold; what
+#      holds is that the span cannot be derived honestly. load_ibama() has no time_period, so the
+#      cell would only inform, and what it would say is a guess. MEASURED 2026-12-15, the year of
+#      Data Auto in the 27 CSVs of each zip:
+#        - the END is easy: 2026 in both (the year of the zip's last fines);
+#        - the START has no edge. The fines thin out going back, unevenly (collected_fines: 707 in
+#          1990, 143 in 1988, 25 in 1984, 4 in 1981; distributed_fines: 2,755 in 1988, 297 in 1982,
+#          15 in 1980, 2 in 1977), with typing errors among them (years 997 and 1195, in
+#          distributed_fines) and nothing that tells a real 1981 from a mistyped one. A floor would
+#          be a number picked by hand, and IBAMA's creation (1989, point 4) is not one: 2,755 fines
+#          of distributed_fines alone are dated 1988, not obviously typing errors;
+#        - the one CSV this resolver reads is no stand-in for the zip: the smallest state's (SE, in
+#          both) starts in 1991 in collected_fines and 1985 in distributed_fines, against 1981 and
+#          1977 for the whole zip.
+#      Deriving it properly reads both zips whole every run (53 MB, 540 MB unzipped, 35 s to parse
+#      here, against the 0.4 MB of point 8) AND still needs that floor, written down as a rule: the
+#      first year with at least N fines, say, up to the year of the zip's Last-Modified. Cost alone
+#      would not justify leaving the cell blank; a number nobody can defend does. If a time_period is
+#      ever added, or the cell is wanted, that is the work to do, here, with the rule in this point.
 #
 #  12. WHAT THIS DOES NOT CHECK: the content of the other 26 states' CSVs, or their checksums, or the
 #      join (a municipality IBAMA spells differently, which leaves its code NA: 250 of 1.59 million
 #      and 221 of 726 thousand rows, "Municipio Provisorio" in DF and "Roraima" in RR).
+#
+#  13. NOTES ARE NOT FAILURES. Points 3, 9 and 10 say "a NOTE" for a column added or dropped, a file
+#      in the zip that is no state's, a zip not updated for 90 days: the row is verified and
+#      handed back, and the note says what a person should look at. Notes leave through the
+#      "notes" attribute of the result and a message() each, never through "partial_failures",
+#      which build_manifest.R counts as a failure (exit code 11 or 30, and an issue every Monday
+#      for as long as the zip stays old). build_manifest.R prints the attribute in the step summary,
+#      the JSON report and the PR body of a run that opens one; an unrecognised attribute is
+#      ignored, so on a build_manifest.R without that, the note is in the log only. Only a real
+#      problem (a missing column, a state without a file, a failed request) is a partial failure.
+#      resolve_pevs.R and resolve_ppm.R send theirs as partial failures ("a note is reported like a
+#      failure (exit 11, an issue) but does not hold back the row's refresh"), because theirs ask
+#      for a follow-up in the repository; IBAMA's only inform, so this one differs on purpose.
 #
 # Naming: build_manifest.R registers EVERY top-level binding called resolve_* (or watch_*) as a
 # resolver, so everything else in this file is ibama_* or IBAMA_*.
@@ -621,17 +652,23 @@ resolve_ibama <- function(rows, now = Sys.time()) {
     )
   }
 
+  # A row that failed stops at its problem, so the notes come only from rows that were verified.
+  # They are kept apart from the failures (header, point 13): build_manifest.R turns a
+  # partial_failures attribute into an exit code and an issue, and a note is neither.
   failed <- !is.na(problems)
-  note_lines <- unlist(lapply(seq_len(n), function(i) {
+  failure_lines <- sprintf("ibama/%s: %s", rows$dataset[failed], problems[failed])
+  note_lines <- as.character(unlist(lapply(seq_len(n), function(i) {
     if (length(notes[[i]]) == 0) character(0) else sprintf("ibama/%s: %s", rows$dataset[i], notes[[i]])
-  }))
-  failure_lines <- c(sprintf("ibama/%s: %s", rows$dataset[failed], problems[failed]), note_lines)
+  })))
 
   if (all(failed)) {
     stop(
       "resolve_ibama(): all ", n, " row(s) failed verification. Reasons:\n- ",
       paste(failure_lines, collapse = "\n- ")
     )
+  }
+  for (line in note_lines) {
+    message("resolve_ibama(): note (not a failure) -- ", line)
   }
 
   # Only verified rows come back, with the url as it is (nothing is derived) and no
@@ -644,6 +681,9 @@ resolve_ibama <- function(rows, now = Sys.time()) {
   )
   if (length(failure_lines) > 0) {
     attr(out, "partial_failures") <- failure_lines
+  }
+  if (length(note_lines) > 0) {
+    attr(out, "notes") <- note_lines
   }
   out
 }

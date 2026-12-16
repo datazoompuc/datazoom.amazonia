@@ -520,13 +520,36 @@ test_that("distributed_fines: 13 columns, the money in Brazilian numbers, the sa
     names(eng),
     c(
       "municipality_code", "municipality", "state", "penalty_date", "report_number", "name_or_corporate_name", "cpf_cnpj",
-      "penalty", "infraction", "legal_framework", "penalty_value", "currency", "situacao_debito", "report_last_update", "legal_amazon"
+      "penalty", "infraction", "legal_framework", "penalty_value", "currency", "debt_status", "report_last_update", "legal_amazon"
     )
   )
   expect_equal(eng$penalty_value, c(1185000, 65000))
   expect_s3_class(eng$penalty_date, "Date")
   pt <- load_fines("distributed_fines", states = "AC", language = "pt")$result
   expect_equal(names(pt)[1:5], c("cod_municipio", "municipio", "uf", "data_penalidade", "no_ai"))
+})
+
+test_that("the debt column is debt_status in both datasets' English output, from Status Débito in one and Situação Débito in the other", {
+  # distributed_fines' came out as situacao_debito: recode() leaves a name it does not know as it was
+  debts <- function(dataset, state) {
+    fines_file(dataset, list(
+      fines_rec(UF = state, "Status Débito" = "Pago", "Situação Débito" = "Quitado"),
+      fines_rec(UF = state, "Nº AI" = "AC2", "Status Débito" = "Em aberto", "Situação Débito" = "Parcelado")
+    ))
+  }
+  want <- list(collected_fines = c("Pago", "Em aberto"), distributed_fines = c("Quitado", "Parcelado"))
+  portuguese <- c(collected_fines = "status_debito", distributed_fines = "situacao_debito")
+  for (dataset in names(want)) {
+    eng <- load_fines(dataset, states = "AC", language = "eng", files = debts)$result
+    pt <- load_fines(dataset, states = "AC", language = "pt", files = debts)$result
+    expect_equal(eng$debt_status, want[[dataset]], info = dataset)
+    expect_equal(sum(names(eng) == "debt_status"), 1, info = dataset)
+    expect_false(portuguese[[dataset]] %in% names(eng), info = dataset)
+    expect_equal(pt[[portuguese[[dataset]]]], want[[dataset]], info = dataset)
+    # the whole class of the mistake: a column the English map did not know keeps its Portuguese name,
+    # so the only name the two languages share is the one that is the same in both
+    expect_equal(intersect(names(pt), names(eng)), "cpf_cnpj", info = dataset)
+  }
 })
 
 test_that("states: one download of the national zip whatever is asked, the states bound in the order asked, `states = \"all\"` the 27 of ibama_states", {

@@ -312,6 +312,12 @@ load_ibama <- function(dataset,
     }
 
     if (param$language == "eng") {
+      # FRAGILE: exact column names, as in R/aneel.R's maps: recode() leaves a name it does not know
+      # as it is, with no error and no warning, so a column IBAMA renames comes out in Portuguese.
+      # One shared map serves both datasets, and the two spell the debt column differently
+      # (status_debito in collected_fines, situacao_debito in distributed_fines): the second was
+      # missing, and distributed_fines' debt_status came out as situacao_debito until 2026-12-15.
+      # tests/testthat/test-ibama-load.R holds each dataset's English names.
       dat_mod <- dat %>%
         dplyr::rename_with(dplyr::recode,
           code_muni = "municipality_code",
@@ -321,6 +327,7 @@ load_ibama <- function(dataset,
           no_ai = "report_number",
           nome_ou_razao_social = "name_or_corporate_name",
           status_debito = "debt_status",
+          situacao_debito = "debt_status",
           tipo_auto = "penalty",
           tipo_infracao = "infraction",
           enquadramento_legal = "legal_framework",

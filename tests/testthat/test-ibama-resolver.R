@@ -120,6 +120,7 @@ test_that("a healthy IBAMA verifies the row with ONE ranged request and hands th
   expect_equal(out$url, manifest_rows$url)
   expect_false("available_time" %in% names(out))
   expect_null(attr(out, "partial_failures"))
+  expect_null(attr(out, "notes"))
   expect_equal(seen$urls, manifest_rows$url)
 })
 
@@ -236,21 +237,24 @@ test_that("a delimiter change (a header with no ';') FAILS the row and the messa
   expect_match(msg, "the header line has no ';' -- the delimiter is probably no longer ';'", fixed = TRUE)
 })
 
-test_that("a column IBAMA adds is a NOTE: the row is still verified, and the note says where to map it", {
+test_that("a column IBAMA adds is a NOTE, not a failure: the row is still verified, and the note says where to map it", {
   extra <- c(IBAMA_EMBARGO_KNOWN_COLUMNS, "NUM_TERMO_NOVO")
   terms <- lapply(list(term(), term()), function(t) c(t, list(NUM_TERMO_NOVO = "1")))
   out <- run(serving(sample_text(terms = terms, columns = extra)))
   expect_equal(out$url, manifest_rows$url)
-  notes <- attr(out, "partial_failures")
+  notes <- attr(out, "notes")
   expect_length(notes, 1)
   expect_match(notes, "ibama/embargoed_areas: IBAMA added column(s) NUM_TERMO_NOVO", fixed = TRUE)
   expect_match(notes, "ibama_embargo_renames", fixed = TRUE)
+  # build_manifest.R turns partial_failures into an exit code and an issue: a note must not reach it
+  expect_null(attr(out, "partial_failures"))
 })
 
 test_that("a known column IBAMA drops is a NOTE too: the loader leaves it out of its output", {
   columns <- setdiff(IBAMA_EMBARGO_KNOWN_COLUMNS, "OPERACAO")
   out <- run(serving(sample_text(columns = columns)))
-  expect_match(attr(out, "partial_failures"), "IBAMA no longer has column(s) OPERACAO", fixed = TRUE)
+  expect_match(attr(out, "notes"), "IBAMA no longer has column(s) OPERACAO", fixed = TRUE)
+  expect_null(attr(out, "partial_failures"))
 })
 
 # ---- the formats --------------------------------------------------------------------------
@@ -409,7 +413,7 @@ dataset_of <- function(url) if (grepl("ARRECADACAO", url, fixed = TRUE)) "collec
 # Runs the resolver with the zips' helper reading local bytes and curl answering the HEAD of a zip (and
 # the embargo table's ranged GET). `seen` collects what was asked.
 run_zips <- function(rows = fines_rows, zips = HEALTHY, now = NOW + 86400 * 2, modified = FRESH, head = NULL,
-                     extract = NULL, seen = new.env()) {
+                     extract = NULL, seen = new.env(), quiet = TRUE) {
   real_entries <- resolver_env$zip_remote_entries
   real_extract <- resolver_env$zip_remote_extract_entry
   on.exit({
@@ -435,9 +439,11 @@ run_zips <- function(rows = fines_rows, zips = HEALTHY, now = NOW + 86400 * 2, m
     }
     resp(200L, "", c(sprintf("Content-Length: %d", length(zips[[dataset_of(url)]])), paste("Last-Modified:", modified)))
   }
-  with_ibama(server, suppressMessages(resolve_ibama(rows, now = now)))
+  with_ibama(server, if (quiet) suppressMessages(resolve_ibama(rows, now = now)) else resolve_ibama(rows, now = now))
 }
+# what the resolver reports as a failure (build_manifest.R: an exit code and an issue), and as a note (neither)
 failures_of <- function(...) attr(run_zips(...), "partial_failures")
+notes_of <- function(...) attr(run_zips(...), "notes")
 zip_error <- function(...) tryCatch({ run_zips(...); "NO ERROR" }, error = function(e) conditionMessage(e))
 # the collected_fines zip replaced, the distributed one healthy
 with_collected <- function(csv = NULL, ...) {
@@ -517,7 +523,8 @@ test_that("a file in the zip that is no state's is a NOTE: the row is verified a
   zips <- with_collected(extra = list("leia-me.txt" = "novo"))
   out <- run_zips(zips = zips)
   expect_equal(nrow(out), 2)
-  expect_match(attr(out, "partial_failures"), "the collected_fines zip also holds leia-me.txt, which load_ibama() does not read", fixed = TRUE)
+  expect_match(attr(out, "notes"), "the collected_fines zip also holds leia-me.txt, which load_ibama() does not read", fixed = TRUE)
+  expect_null(attr(out, "partial_failures"))
 })
 
 test_that("an archive_file with no $state$ cannot name the states' files and FAILS the row", {
@@ -545,12 +552,17 @@ test_that("a column added or dropped is a NOTE; Data Pagamento's absence from di
     state_csv(dataset, state, columns = c(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Novo Campo"),
       rows = lapply(1:80, function(i) c(fines_row(state), list("Novo Campo" = "x"))))
   }
-  notes <- failures_of(zips = with_collected(extra))
-  expect_length(notes, 1)
-  expect_match(notes, "IBAMA added column(s) Novo Campo to the collected_fines files", fixed = TRUE)
+  out <- run_zips(zips = with_collected(extra))
+  expect_length(attr(out, "notes"), 1)
+  expect_match(attr(out, "notes"), "IBAMA added column(s) Novo Campo to the collected_fines files", fixed = TRUE)
+  expect_null(attr(out, "partial_failures"))
+  expect_equal(nrow(out), 2)
 
   fewer <- function(dataset, state) state_csv(dataset, state, columns = setdiff(IBAMA_FINES_KNOWN_COLUMNS[[dataset]], "Moeda"))
-  expect_match(failures_of(zips = with_collected(fewer)), "IBAMA no longer has column(s) Moeda in the collected_fines files", fixed = TRUE)
+  out <- run_zips(zips = with_collected(fewer))
+  expect_match(attr(out, "notes"), "IBAMA no longer has column(s) Moeda in the collected_fines files", fixed = TRUE)
+  expect_null(attr(out, "partial_failures"))
+  expect_null(notes_of())
   expect_null(failures_of())
 })
 
@@ -619,10 +631,12 @@ test_that("a HEAD that fails, a download that is no zip, and an entry that canno
 test_that("a zip not modified for more than 90 days is a NOTE with the date and a pointer to docs_url -- the row is still verified", {
   out <- run_zips(modified = "Mon, 20 Apr 2026 01:03:14 GMT", now = as.POSIXct("2026-12-02 12:00:00", tz = "UTC"))
   expect_equal(nrow(out), 2)
-  notes <- attr(out, "partial_failures")
+  notes <- attr(out, "notes")
   expect_length(notes, 2)
   expect_match(notes[1], "zip was last modified on 2026-04-20, 226 days ago (over 90)", fixed = TRUE)
   expect_match(notes[1], "see docs_url", fixed = TRUE)
+  # a stale zip is the case that matters: as a partial failure it would open an issue every Monday
+  expect_null(attr(out, "partial_failures"))
 })
 
 test_that("the age limit: exactly 90 days is fine, 91 is a note, and an unreadable Last-Modified is no note and no failure", {
@@ -634,9 +648,41 @@ test_that("the age limit: exactly 90 days is fine, 91 is a note, and an unreadab
       month.abb[t$mon + 1], t$year + 1900, t$hour, t$min, as.integer(t$sec)
     )
   }
-  expect_null(failures_of(modified = http_date(90), now = base))
-  expect_length(failures_of(modified = http_date(91), now = base), 2)
-  expect_null(failures_of(modified = "not a date", now = base))
+  expect_null(notes_of(modified = http_date(90), now = base))
+  expect_length(notes_of(modified = http_date(91), now = base), 2)
+  expect_null(notes_of(modified = "not a date", now = base))
+  for (modified in c(http_date(90), http_date(91), "not a date")) {
+    expect_null(failures_of(modified = modified, now = base), info = modified)
+  }
+})
+
+# ---- notes and failures, kept apart ------------------------------------------------------------
+
+test_that("a failed row and a noted row in one run: partial_failures holds only the failure, notes only the note", {
+  # collected_fines: RR's file is too small (a failure); distributed_fines: an extra file (a note); the embargo is fine
+  zips <- HEALTHY
+  zips$collected_fines <- make_zip("collected_fines", csv = function(dataset, state) {
+    if (state == "RR") state_csv(dataset, state, n = 1) else state_csv(dataset, state)
+  })
+  zips$distributed_fines <- make_zip("distributed_fines", extra = list("leia-me.txt" = "novo"))
+  out <- run_zips(rows = all_rows, zips = zips)
+
+  expect_setequal(out$dataset, c("embargoed_areas", "distributed_fines")) # the failed row is held back, the noted one is not
+  failures <- attr(out, "partial_failures")
+  expect_length(failures, 1)
+  expect_match(failures, "^ibama/collected_fines: .*the file of RR in the zip is")
+  expect_false(grepl("leia-me.txt", failures, fixed = TRUE))
+  notes <- attr(out, "notes")
+  expect_length(notes, 1)
+  expect_match(notes, "^ibama/distributed_fines: the distributed_fines zip also holds leia-me.txt")
+})
+
+test_that("a run that only has notes returns them in `notes`, announces each with a message, and has no partial_failures", {
+  msgs <- testthat::capture_messages(out <- run_zips(modified = "Mon, 20 Apr 2026 01:03:14 GMT", now = as.POSIXct("2026-12-02 12:00:00", tz = "UTC"), quiet = FALSE))
+  expect_null(attr(out, "partial_failures"))
+  expect_length(attr(out, "notes"), 2)
+  expect_equal(sum(grepl("note (not a failure) -- ibama/", msgs, fixed = TRUE)), 2)
+  expect_match(msgs[grepl("collected_fines: the collected_fines zip", msgs, fixed = TRUE)], "was last modified on 2026-04-20", fixed = TRUE)
 })
 
 # ---- the FRAGILE notes --------------------------------------------------------------------------
