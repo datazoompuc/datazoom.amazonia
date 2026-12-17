@@ -148,7 +148,8 @@ test_that("exempt rows are never reported, and the exemption is that narrow", {
     owned("aneel", "energy_enterprises_distributed"),
     owned("ibama", "embargoed_areas"),
     owned("ibama", "collected_fines"),
-    owned("ibama", "distributed_fines")
+    owned("ibama", "distributed_fines"),
+    owned("iema", "iema")
   )
   expect_length(available_time_not_refreshed(exempt, exempt), 0)
 

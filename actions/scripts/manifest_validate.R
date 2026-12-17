@@ -149,6 +149,7 @@ AVAILABLE_TIME_EXEMPT <- list(
   # whole zips every run would still need a floor chosen by hand. resolve_ibama.R, point 11.
   list(survey = "ibama", dataset = "collected_fines"),
   list(survey = "ibama", dataset = "distributed_fines"),
+  list(survey = "iema", dataset = NA_character_) # 2018 study, frozen
 )
 
 is_available_time_exempt <- function(survey, dataset) {

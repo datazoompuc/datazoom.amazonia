@@ -8,7 +8,7 @@
 #'   Ignored for the other datasets.
 #' @inheritParams load_baci
 #'
-#' @return A \code{data.frame}: the raw source data when \code{raw_data = TRUE}, or a treated \code{tibble} when \code{raw_data = FALSE}.
+#' @return A \code{tibble}: the raw source data when \code{raw_data = TRUE}, or a treated \code{tibble} when \code{raw_data = FALSE}.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -114,6 +114,8 @@ if (param$dataset == "energy_development_budget") {
       dat$year <- param$year
     }
   }
+
+  dat <- tibble::as_tibble(dat)
 
   if (param$raw_data) {
     return(dat)
@@ -434,5 +436,5 @@ if (param$dataset == "energy_development_budget") {
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
