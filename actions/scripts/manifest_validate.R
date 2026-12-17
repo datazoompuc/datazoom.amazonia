@@ -148,7 +148,7 @@ AVAILABLE_TIME_EXEMPT <- list(
   # back to 1977 with typing errors in it), the CSV the resolver reads starts up to ten years late, and the
   # whole zips every run would still need a floor chosen by hand. resolve_ibama.R, point 11.
   list(survey = "ibama", dataset = "collected_fines"),
-  list(survey = "ibama", dataset = "distributed_fines")
+  list(survey = "ibama", dataset = "distributed_fines"),
 )
 
 is_available_time_exempt <- function(survey, dataset) {

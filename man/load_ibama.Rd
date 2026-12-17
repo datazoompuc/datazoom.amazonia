@@ -16,7 +16,7 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), unless \code{raw_data = TRUE}, which returns the table as IBAMA publishes it, with every column as text.
+A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674). With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
 }
 \description{
 Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
