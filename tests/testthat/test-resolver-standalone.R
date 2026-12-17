@@ -146,6 +146,9 @@ test_that("exempt rows are never reported, and the exemption is that narrow", {
     owned("degrad", "degrad", year = "2007"),
     owned("comex_dic", c("hs_codes", "ncm_codes")),
     owned("aneel", "energy_enterprises_distributed"),
+    owned("ibama", "embargoed_areas"),
+    owned("ibama", "collected_fines"),
+    owned("ibama", "distributed_fines"),
     owned("iema", "iema")
   )
   expect_length(available_time_not_refreshed(exempt, exempt), 0)
@@ -153,6 +156,11 @@ test_that("exempt rows are never reported, and the exemption is that narrow", {
   expect_equal(
     available_time_not_refreshed(owned("aneel", "energy_generation"), owned("aneel", "energy_generation")),
     "aneel/energy_generation"
+  )
+  # a dataset of the same survey that is not on the list is still reported
+  expect_equal(
+    available_time_not_refreshed(owned("ibama", "other_fines"), owned("ibama", "other_fines")),
+    "ibama/other_fines"
   )
 })
 
