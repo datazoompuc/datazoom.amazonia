@@ -145,6 +145,7 @@ remotes::install_github("datazoompuc/datazoom.amazonia")
 |----|----|
 | **[Legal Amazon Municipalities](#legal-amazon-municipalities)** | *Dataset with Brazilian cities and whether they belong to the Legal Amazon* |
 | **[The ‘googledrive’ package](#googledrive)** | *Troubleshooting and information for downloads from Google Drive* |
+| **[Spatial Overlay Methodology](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)** | *How the package relates vector and raster spatial sources to Brazilian municipalities* |
 
 </table>
 
@@ -463,7 +464,14 @@ residual <- load_prodes(
 - **Simplified for analysis**: Loses spatial detail but much smaller
   files
 - **Aggregation**: Total deforested area per municipality per year
+  (August of previous year to July of indicated year; mapped increments
+  differ from INPE’s cloud-adjusted official rate)
 - **Ideal for**: Time series, trend analysis, comparative studies
+- **Methodology**: Uses `raster_municipal_extract()`
+  (`terra::extract(..., weights = TRUE)`) over Legal Amazon
+  municipalities; see the [Spatial Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+  for details.
 
 ### Data Quality and Accuracy
 
@@ -673,14 +681,12 @@ The package’s municipal mesh is IBGE’s 2020 mesh (from `geobr`),
 simplified so that neighbouring municipalities keep sharing one boundary
 line and do not overlap.
 
-**Important note on CRS metadata**: `load_deter()` uses IBGE’s official
-equal-area Albers projection (SIRGAS 2000/GRS80, central meridian -54)
-to measure areas and, where needed, cut alerts at municipality
-boundaries – not UTM zones (see “Important Considerations” below for the
-exact parameters). Treated output geometries remain in this projection,
-so their coordinates and apparent shapes differ from the source. The
-projection preserves area, not shape or distance. Raw output is returned
-before this reprojection.
+**Important note on CRS metadata**: `load_deter()` projects alerts to
+IBGE’s equal-area Albers projection before cutting at municipality
+boundaries and measuring areas. For full details on the spatial overlay
+methodology, municipal mesh, projection, sliver flags, and area columns,
+see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -777,13 +783,10 @@ Geographic unit identification - **State**: Brazilian state -
     continuously updated
 3.  **Minimum detection size**: Varies by sensor; typically 25 hectares
     for Amazon, larger for Cerrado
-4.  **CRS metadata**: `load_deter()` uses IBGE’s official equal-area
-    projection (Albers, SIRGAS 2000/GRS80, central meridian -54,
-    latitude of origin -12, standard parallels -2 and -22, false
-    easting/northing 5,000,000/10,000,000) to measure areas and cut
-    alerts at municipality boundaries – not UTM zones. Treated output
-    geometry remains in Albers; its coordinates and apparent shape are
-    projected, while area is preserved.
+4.  **CRS metadata**: Treated output geometry remains in IBGE’s
+    equal-area Albers projection; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for parameters and methodology.
 5.  **Alerts crossing municipality boundaries**: one row per
     municipality reached; `source_area_m2` is never divided between them
 6.  **False positives possible**: Satellite detection can occasionally
@@ -876,10 +879,11 @@ several separate parts inside a municipality, they stay together as one
 multi-part geometry.
 
 **Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000
-(EPSG:4674), then reprojects the polygons and municipal boundaries to
-IBGE’s Brazil-wide Albers equal-area projection (GRS80; central meridian
--54; standard parallels -2/-22) before measuring area. The resulting
-areas are in square metres.
+and projects to IBGE’s equal-area Albers projection before intersecting
+with municipalities and measuring areas in square metres. For full
+details on the spatial overlay methodology, municipal mesh, and sliver
+flags, see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -1022,10 +1026,10 @@ degradation causes
     single location point
 2.  **Municipality intersection**: Treated data identifies all
     municipalities polygon overlaps
-3.  **CRS handling**: `load_degrad()` reprojects internally to IBGE’s
-    official equal-area Albers projection before computing area and
-    overlaying municipality boundaries (see the CRS note above) – not
-    something the user needs to check manually
+3.  **CRS handling**: `load_degrad()` handles datum harmonization and
+    Albers reprojection internally; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for details.
 4.  **Geometry validity**: Some polygons may have validity issues; use
     `st_is_valid()` to check
 
@@ -1243,6 +1247,12 @@ different stages of environmental enforcement:
     - Productively assets frozen due to illegal activities (typically
       deforestation)
     - Includes area size, location, and embargo date
+    - Reads IBAMA’s open-data CSV (`termo_de_embargo.csv`) and matches
+      municipalities in 3 tiers (`municipal_overlay()` -\>
+      point-in-polygon -\> `COD_MUNICIPIO`), recording `muni_method`
+      (`metodo_municipio`), `code_muni_source`, and `muni_divergent`.
+      For details, see the [Spatial Overlay
+      wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
     - Returned as an `sf` object: the embargoed polygons are in the
       `geometry` column (SIRGAS 2000). About half of the terms have no
       polygon in IBAMA’s data; they are kept with an empty geometry, and
@@ -1626,6 +1636,13 @@ TerraClimate provides 13 main climate and water balance variables:
 
 - **Resolution**: Approximately 4 km (0.04° at equator)
 - **Coverage**: Global; subset available for Brazil and Legal Amazon
+  (bounding box derived from the municipal mesh)
+- **Municipal aggregation**: Uses
+  `raster_municipal_extract(..., fun = "mean", weights = TRUE)` to
+  return a municipality × month `tibble` (`raw_data = TRUE` returns
+  cell-level `cell_id` and `cell_share`). For details, see the [Spatial
+  Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 - **Coordinates**: WGS84 latitude/longitude
 
 ### Temporal Resolution
@@ -4547,9 +4564,10 @@ Geographic level of the treated data (ignored when `raw_data = TRUE`).
 - `"state"` (default): One row per polygon, as an `sf` object. There is
   no aggregation and no spatial join; the state is the one reported at
   the source (not available for `sigmine_inactive`).
-- `"municipality"`: Each process is assigned to one municipality, and
-  the result is a table with one row per process and no geometry. See
-  “How municipality-level data is built”.
+- `"municipality"`: Each process is intersected with the package’s
+  municipal mesh, returning a table with one row per
+  process-municipality pair and no geometry. See “How municipality-level
+  data is built”.
 
 ``` r
 geo_level = "state"  # character string
@@ -4715,60 +4733,17 @@ values available.
 ### How municipality-level data is built
 
 SIGMINE is published by the ANM as polygons (some processes have more
-than one polygon), not as municipality totals. To return
-`geo_level = "municipality"`, the function associates a process with
-every municipality where its geometry has a positive-area intersection:
+than one polygon). For `geo_level = "municipality"`, polygons of the
+same process are unioned and crossed against the package’s municipal
+mesh, returning **one row per process–municipality pair** (with
+`source_area_m2`, `intersection_area_m2`, and `is_sliver`). `area_m2`
+sums the ANM source area across the process’s polygons and repeats that
+full value on every row (**not additive across municipalities**).
 
-1.  The polygons are made valid and their Z/M dimensions are dropped.
-2.  Both the mining polygons and the municipal boundaries (the package’s
-    internal `geo_municipalities` layer: IBGE’s 2020 mesh, simplified so
-    that neighbouring municipalities share one boundary line and do not
-    overlap) are projected to an equal-area Albers conic projection
-    (SIRGAS 2000 / Brazil Albers, [EPSG:10857](https://epsg.io/10857)):
-    standard parallels 2°S and 22°S, central meridian 54°W, latitude of
-    origin 12°S, false easting 5,000,000 m, false northing 10,000,000 m,
-    GRS80 ellipsoid. Areas are measured in square meters in this
-    equal-area projection.
-3.  Polygons belonging to the same process are unioned. This avoids
-    counting overlapping source polygons twice when measuring the
-    geometry.
-4.  `st_intersection()` cuts the process geometry at municipal
-    boundaries. Only intersections with positive area are retained. A
-    touch along a shared boundary by itself does not create a
-    process-municipality row.
-5.  The area of each resulting piece is measured in square meters as
-    `intersection_area_m2`. The area of the whole process geometry,
-    before the cut, is `source_area_m2`; it repeats in every
-    municipality the process reaches.
-
-The projection follows IBGE’s recommendation for area calculations
-(equal-area Albers projection, standard parallels 2°S and 22°S, origin
-at 12°S and 54°W), described in the [BC250 technical
-documentation](https://geoftp.ibge.gov.br/cartas_e_mapas/bases_cartograficas_continuas/bc250/versao2023/informacoes_tecnicas/documentacao_tecnica__bc250_2023.pdf)
-(section “Cálculo de áreas e extensões”). The false easting and northing
-(5,000,000 m and 10,000,000 m) only shift the coordinates and do not
-affect areas.
-
-The result has **one row per process-municipality pair**. A process that
-intersects three municipalities appears three times. A process without
-any positive-area municipal intersection is retained once with missing
-(`NA`) municipality, state and region fields.
-
-Two consequences to keep in mind:
-
-- `area_m2` is the sum of the ANM source area values across all polygons
-  of the process. That full process value is repeated in each
-  municipality the process reaches. It is **not additive across
-  municipalities**: summing those rows would count the same process
-  value more than once.
-- `intersection_area_m2` measures the unique area of the process
-  geometry inside that municipality. This is not used to apportion
-  `area_m2` or another process attribute, such as production.
-- The result has no geometry, and the state column comes from the
-  matched municipality, not from the source.
-
-The same method is used for active (`sigmine_active`) and inactive
-(`sigmine_inactive`) processes.
+For full details on the spatial overlay methodology, municipal mesh,
+equal-area Albers projection, sliver flags, and area columns, see the
+[Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ### Important Limitations
 
