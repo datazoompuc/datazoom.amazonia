@@ -252,7 +252,7 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
   ## Return data ##
   #################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 # ---- PRODES raster legend --------------------------------------------------

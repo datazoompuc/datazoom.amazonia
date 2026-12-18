@@ -1243,6 +1243,10 @@ different stages of environmental enforcement:
     - Productively assets frozen due to illegal activities (typically
       deforestation)
     - Includes area size, location, and embargo date
+    - Returned as an `sf` object: the embargoed polygons are in the
+      `geometry` column (SIRGAS 2000). About half of the terms have no
+      polygon in IBAMA’s data; they are kept with an empty geometry, and
+      `data[!sf::st_is_empty(data), ]` keeps the ones that have one
     - Useful for measuring enforcement scope and geographic patterns
 2.  **Distributed Fines** (`"distributed_fines"`)
     - Environmental fines issued by IBAMA for violations

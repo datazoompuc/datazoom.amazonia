@@ -2,6 +2,7 @@ dataset,geo_level,file_id,checksum,rules_fingerprint,verdict,sheet,reason,availa
 mapbiomas_cover,indigenous_land,523,3d785cf536155ad00ed7aa386c97c106,5433,pass,COVERAGE_INDIGENOUS_TERRITORIES,,1985-2024,2026-11-01
 mapbiomas_cover,municipality,254,93f1a95eaf227d3b44e3e75ec30ca6d7,bbe4,pass,COVERAGE_10,,1985-2024,2026-11-01
 mapbiomas_cover,municipality,521,c021e489bc21a27dc73b6fb7a1701adc,bbe4,fail,,,,2026-08-24
+mapbiomas_cover,municipality,525,3283938547053b6db586b1c3d256d25a,bbe4,fail,,sheet COVERAGE_QUILOMBOS has no column matching ^geocode$,,2026-12-07
 mapbiomas_cover,municipality,529,98b0e55e9f21c4411e3e252fd978ba7a,bbe4,fail,,,,2026-08-24
 mapbiomas_cover,municipality,535,be491918cdfb468dfbe3d2a578740407,bbe4,fail,,,,2026-08-24
 mapbiomas_deforestation_regeneration,,485,7d220b8c22d49fc71d18cf95049dfec2,840d,pass,DEFORESTATION,,1987-2024,2026-11-01
@@ -108,6 +109,7 @@ mapbiomas_mining,indigenous_land,179,e999cf1d7c74445a162f9c615128a119,2361,fail,
 mapbiomas_mining,indigenous_land,228,825c8053c09f605f6e93b933823a551b,2361,pass,IL,,1985-2022,2026-11-01
 mapbiomas_mining,indigenous_land,264,90547d52878121200e48b1d0f3be8177,2361,fail,,,,2026-08-24
 mapbiomas_mining,indigenous_land,270,132c26b0a4c2767e1ffa5e956c5c5872,2361,fail,,,,2026-08-24
+mapbiomas_mining,indigenous_land,272,2d7eda0515d2e7cb9a26dbaaa33ffb04,2361,fail,,"no sheet matching ^IL$ (sheets: READ_ME, COVERAGE_PROTECTED_AREAS, PIVOT_COVERAGE_PROTECTED_AREAS, PIVOTCHART_COVERAGE_PA, TRANSITIONS_PROTECTED_AREAS, PIVOT_TRANSITIONS_PA, METADADOS, LEGEND_CODE)",,2026-12-07
 mapbiomas_mining,indigenous_land,281,701caed0c9084397a7a226df8337bddb,2361,fail,,,,2026-08-24
 mapbiomas_mining,indigenous_land,295,4248d6c024df1f670e5e3f3e3489fec3,2361,fail,,,,2026-08-24
 mapbiomas_mining,indigenous_land,297,2c9772c0e8937cc0176ecd2ed4e76827,2361,fail,,,,2026-08-24
@@ -125,6 +127,7 @@ mapbiomas_mining,indigenous_land,457,dc556233cd78a3c55e8e668b0175f029,2361,fail,
 mapbiomas_mining,indigenous_land,529,98b0e55e9f21c4411e3e252fd978ba7a,2361,fail,,,,2026-08-24
 mapbiomas_mining,municipality,264,90547d52878121200e48b1d0f3be8177,a4a3,fail,,,,2026-08-24
 mapbiomas_mining,municipality,270,132c26b0a4c2767e1ffa5e956c5c5872,a4a3,fail,,,,2026-08-24
+mapbiomas_mining,municipality,272,2d7eda0515d2e7cb9a26dbaaa33ffb04,a4a3,fail,,"no sheet matching ^CITY_STATE_BIOME (sheets: READ_ME, COVERAGE_PROTECTED_AREAS, PIVOT_COVERAGE_PROTECTED_AREAS, PIVOTCHART_COVERAGE_PA, TRANSITIONS_PROTECTED_AREAS, PIVOT_TRANSITIONS_PA, METADADOS, LEGEND_CODE)",,2026-12-07
 mapbiomas_mining,municipality,281,701caed0c9084397a7a226df8337bddb,a4a3,fail,,,,2026-08-24
 mapbiomas_mining,municipality,295,4248d6c024df1f670e5e3f3e3489fec3,a4a3,fail,,,,2026-08-24
 mapbiomas_mining,municipality,297,2c9772c0e8937cc0176ecd2ed4e76827,a4a3,fail,,,,2026-08-24
@@ -149,6 +152,7 @@ mapbiomas_water,biome,216,90277a9c476b6c963e9afa8e2f1e4f76,b51d,fail,,,,2026-08-
 mapbiomas_water,biome,218,dbc83349c8465b8bd31b6de9b2fecb37,b51d,fail,,,,2026-08-24
 mapbiomas_water,biome,228,825c8053c09f605f6e93b933823a551b,b51d,fail,,,,2026-08-24
 mapbiomas_water,biome,264,90547d52878121200e48b1d0f3be8177,b51d,fail,,,,2026-08-24
+mapbiomas_water,biome,270,132c26b0a4c2767e1ffa5e956c5c5872,b51d,fail,,"no sheet matching ^WATER_BIOME_ANNUAL (sheets: READ_ME, COVERAGE_SETTLEMENTS, PIVOT_COVERAGE_SETTLEMENTS, PIVOTCHART_COVERAGE_SETTLEMENTS, METADADOS, LEGEND_CODE)",,2026-12-07
 mapbiomas_water,biome,281,701caed0c9084397a7a226df8337bddb,b51d,fail,,,,2026-08-24
 mapbiomas_water,biome,295,4248d6c024df1f670e5e3f3e3489fec3,b51d,fail,,,,2026-08-24
 mapbiomas_water,biome,297,2c9772c0e8937cc0176ecd2ed4e76827,b51d,fail,,,,2026-08-24
@@ -169,6 +173,7 @@ mapbiomas_water,municipality,216,90277a9c476b6c963e9afa8e2f1e4f76,aeef,fail,,,,2
 mapbiomas_water,municipality,218,dbc83349c8465b8bd31b6de9b2fecb37,aeef,fail,,,,2026-08-24
 mapbiomas_water,municipality,228,825c8053c09f605f6e93b933823a551b,aeef,fail,,,,2026-08-24
 mapbiomas_water,municipality,264,90547d52878121200e48b1d0f3be8177,aeef,fail,,,,2026-08-24
+mapbiomas_water,municipality,270,132c26b0a4c2767e1ffa5e956c5c5872,aeef,fail,,"no sheet matching ^WATER_CITY_ANNUAL (sheets: READ_ME, COVERAGE_SETTLEMENTS, PIVOT_COVERAGE_SETTLEMENTS, PIVOTCHART_COVERAGE_SETTLEMENTS, METADADOS, LEGEND_CODE)",,2026-12-07
 mapbiomas_water,municipality,281,701caed0c9084397a7a226df8337bddb,aeef,fail,,,,2026-08-24
 mapbiomas_water,municipality,295,4248d6c024df1f670e5e3f3e3489fec3,aeef,fail,,,,2026-08-24
 mapbiomas_water,municipality,297,2c9772c0e8937cc0176ecd2ed4e76827,aeef,fail,,,,2026-08-24

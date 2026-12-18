@@ -2,7 +2,7 @@
 #
 # Where external_download() puts a download. With the cache off it used to be
 # the session's tempdir() itself, and the zip readers find their file by
-# pattern -- sigmine/ibama/aneel with recursive = TRUE, which also reaches the
+# pattern -- sigmine/deter/aneel with recursive = TRUE, which also reaches the
 # datazoom-cache/ dirs earlier cached calls left there. So a shapefile one
 # source extracted could be read back as another's. Offline: perform_download()
 # is mocked to hand over a small zipped shapefile per source.

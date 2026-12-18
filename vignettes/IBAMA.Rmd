@@ -39,6 +39,7 @@ The function provides access to three distinct datasets tracking different stage
    - Areas of land subject to federal environmental embargo
    - Productively assets frozen due to illegal activities (typically deforestation)
    - Includes area size, location, and embargo date
+   - Returned as an `sf` object: the embargoed polygons are in the `geometry` column (SIRGAS 2000). About half of the terms have no polygon in IBAMA's data; they are kept with an empty geometry, and `data[!sf::st_is_empty(data), ]` keeps the ones that have one
    - Useful for measuring enforcement scope and geographic patterns
 
 2. **Distributed Fines** (`"distributed_fines"`)
@@ -90,10 +91,11 @@ The function returns either:
    - `TRUE`: Individual-level records as originally recorded
    - `FALSE`: Treated/aggregated version of the data
 
-3. **states**: 
-   - Specifies which states to download (default: `"all"`)
+3. **states**:
+   - Specifies which states to return (default: `"all"`)
    - Single state example: `"AC"` (Acre)
    - Multiple states example: `c("AC", "AM", "AP")` (Acre, Amazonas, Amapá)
+   - The fines are published by IBAMA as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) even when a single state is asked for
    - Does not apply to embargoed_areas dataset
 
 4. **language**: 

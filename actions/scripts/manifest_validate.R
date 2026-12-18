@@ -141,7 +141,15 @@ parse_available_time <- function(x) {
 AVAILABLE_TIME_EXEMPT <- list(
   list(survey = "degrad", dataset = NA_character_), # discontinued 2016, frozen
   list(survey = "comex_dic", dataset = NA_character_), # dictionaries, no years
-  list(survey = "aneel", dataset = "energy_enterprises_distributed") # a current register, no years
+  list(survey = "aneel", dataset = "energy_enterprises_distributed"), # a current register, no years
+  list(survey = "ibama", dataset = "embargoed_areas"), # one cumulative table, no time_period: see resolve_ibama.R
+  # The two fines DO have years (Data Auto), so they are exempt on another ground than the rows above: the
+  # span cannot be derived honestly. The end is the zip's last year, but the start has no edge (a thin tail
+  # back to 1977 with typing errors in it), the CSV the resolver reads starts up to ten years late, and the
+  # whole zips every run would still need a floor chosen by hand. resolve_ibama.R, point 11.
+  list(survey = "ibama", dataset = "collected_fines"),
+  list(survey = "ibama", dataset = "distributed_fines"),
+  list(survey = "iema", dataset = NA_character_) # 2018 study, frozen
 )
 
 is_available_time_exempt <- function(survey, dataset) {

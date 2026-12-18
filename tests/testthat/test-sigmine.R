@@ -108,6 +108,8 @@ test_that("municipality level: one row per process-municipality pair, no geometr
   out <- load_sigmine("sigmine_active", raw_data = FALSE, geo_level = "municipality", language = "eng")
 
   expect_false(inherits(out, "sf"))
+  expect_s3_class(out, "tbl_df")
+  expect_false(inherits(out, "data.table"))
   expect_equal(nrow(out), 5)
   expect_equal(anyDuplicated(paste(out$process, out$municipality_code)), 0L)
   expect_true(all(c("municipality_code", "municipality", "state", "process_description",
