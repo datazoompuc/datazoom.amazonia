@@ -50,7 +50,7 @@ sigmine_municipality_intersection <- function(polygons, municipalities) {
 
   result <- municipal_overlay(processes, municipalities, id_column = ".process_key")
 
-  result <- sf::st_drop_geometry(result)
+  result <- tibble::as_tibble(sf::st_drop_geometry(result))
   result$.process_key <- NULL
   if ("uf" %in% names(result)) result$uf <- NULL
   result

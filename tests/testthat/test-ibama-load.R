@@ -70,7 +70,27 @@ TERMS <- list(
   term(SEQ_TAD = "10", MUNICIPIO = "Manoel Viana", UF = "RS", COD_MUNICIPIO = "431173 ", GEOM_AREA_EMBARGADA = "")
 )
 
-# loads embargoed_areas with perform_download() writing `bytes` where the real file would be
+# A stand-in for data-raw/geo_municipalities.rds, the municipal mesh load_ibama() downloads to place
+# each embargo polygon (source = "internal"): Rio Branco and Palmas, as squares that contain the
+# fixture's two polygons, with the columns municipal_overlay_columns() reads.
+fake_municipalities <- function() {
+  square <- function(xmin, ymin, xmax, ymax) {
+    sf::st_polygon(list(rbind(c(xmin, ymin), c(xmax, ymin), c(xmax, ymax), c(xmin, ymax), c(xmin, ymin))))
+  }
+  sf::st_sf(
+    code_muni = c(1200401, 1721000),
+    name_muni = c("Rio Branco", "Palmas"),
+    code_state = c(12, 17),
+    abbrev_state = c("AC", "TO"),
+    name_state = c("Acre", "Tocantins"),
+    code_region = c(1, 1),
+    name_region = c("Norte", "Norte"),
+    geometry = sf::st_sfc(square(-68.0, -10.1, -67.6, -9.8), square(-48.3, -10.3, -47.6, -9.8), crs = 4674)
+  )
+}
+
+# loads embargoed_areas with perform_download() writing `bytes` where the real file would be (and
+# fake_municipalities() where the municipal mesh would be)
 load_fake <- function(..., bytes = csv_bytes(TERMS)) {
   withr::local_options(datazoom.amazonia.cache = FALSE)
   seen <- new.env()
@@ -78,7 +98,11 @@ load_fake <- function(..., bytes = csv_bytes(TERMS)) {
     perform_download = function(path, temp, download_method, source, ...) {
       seen$path <- c(seen$path, path)
       seen$temp <- c(seen$temp, temp)
-      writeBin(bytes, temp)
+      if (grepl("\\.rds$", temp)) {
+        saveRDS(fake_municipalities(), temp)
+      } else {
+        writeBin(bytes, temp)
+      }
     }
   )
   out <- suppressMessages(load_ibama(dataset = "embargoed_areas", ...))
@@ -141,7 +165,7 @@ test_that("fread's defaults would have damaged this file: the reason the reader 
 
 # ---- what load_ibama() returns --------------------------------------------------------------------
 
-test_that("the treated table is an sf object: one row per term, MULTIPOLYGON in SIRGAS 2000, an empty geometry for a term without a polygon", {
+test_that("the treated table is an sf object: one row per term here, MULTIPOLYGON in SIRGAS 2000, cut in Albers (as DETER and DEGRAD), an empty geometry for a term without a polygon", {
   out <- load_fake()$result
   expect_s3_class(out, "sf")
   expect_s3_class(out, "tbl_df")
@@ -150,10 +174,13 @@ test_that("the treated table is an sf object: one row per term, MULTIPOLYGON in 
   expect_equal(sf::st_crs(out)$epsg, 4674)
   expect_equal(as.character(unique(sf::st_geometry_type(out))), "MULTIPOLYGON") # POLYGONs are cast, one type
   expect_equal(sf::st_is_empty(out), c(FALSE, FALSE, TRUE, TRUE, TRUE))
-  # the polygons are the WKT, not the point
-  bb <- sf::st_bbox(out$geometry[[1]])
+  # the polygons are the WKT, not the point (each inside one municipality of the fixture, so its piece is all of it)
+  bb <- sf::st_bbox(out$geometry[1])
   expect_equal(unname(round(bb[c("xmin", "xmax", "ymin", "ymax")], 2)), c(-67.80, -67.79, -9.97, -9.96))
   expect_length(out$geometry[[2]], 2) # a MULTIPOLYGON of two parts
+  # a row's polygon is the piece its intersection_area_m2 measures
+  albers_area <- function(g) as.numeric(sf::st_area(sf::st_transform(g, municipal_overlay_crs())))
+  expect_equal(albers_area(out$geometry[1:2]), out$intersection_area_m2[1:2], tolerance = 1e-6)
   expect_false("geom_area_embargada" %in% names(out))
   expect_null(attr(out, ".internal.selfref")) # data.table's bookkeeping does not leak into the tibble
 })
@@ -164,17 +191,77 @@ test_that("a column of blanks only in the geometry (no term with a polygon) stil
   expect_true(all(sf::st_is_empty(out)))
 })
 
-test_that("the municipality is joined on IBAMA's IBGE code, not on its name; a code IBGE does not have gives NA, and the name stays IBAMA's", {
+test_that("the municipality is the polygon's, else the reference point's, else IBAMA's declared code; never found by name", {
+  # the fixture: terms 1 and 2 have polygons in Rio Branco and Palmas; 3 to 5 have none. Term 3 has no
+  # point either and declares RR's 1400505, which the fake mesh does not have; terms 4 and 5 keep the
+  # default point, in Rio Branco, while declaring a fake DF code and an RS one.
   out <- load_fake()$result
-  expect_equal(out$municipality_code, c(1200401, 1721000, NA, NA, NA))
-  expect_equal(out$legal_amazon[1:2], c(1, 1))
-  expect_true(all(is.na(out$legal_amazon[3:5])))
-  expect_equal(out$municipality[3], "São Luiz do Anuaã") # the old spelling, as IBAMA writes it: a name join needed a fix for it
-  expect_equal(out$municipality[4], "Município Provisório")
+  expect_equal(out$muni_method, c("intersection", "intersection", NA, "point", "point"))
+  expect_equal(out$municipality_code, c(1200401, 1721000, NA, 1200401, 1200401))
+  expect_equal(out$municipality, c("Rio Branco", "Palmas", NA, "Rio Branco", "Rio Branco")) # the mesh's names
+  expect_equal(out$state, c("AC", "TO", NA, "AC", "AC"))
+  expect_equal(out$code_muni_source, c(1200401, 1721000, 1400505, 9999999, 431173)) # IBAMA's own, as numbers
+  expect_equal(out$legal_amazon, c(1, 1, NA, 1, 1))
+  expect_equal(out$muni_divergent, c(FALSE, FALSE, NA, TRUE, TRUE))
+  # the overlay's measures are the polygons' only
+  expect_true(all(out$intersection_area_m2[1:2] > 0) && all(is.na(out$intersection_area_m2[3:5])))
+  expect_equal(out$is_sliver[1:2], c(FALSE, FALSE))
   # municipality_code is numeric like every other datazoom.amazonia municipality code, so it joins municipalities
   expect_true(is.numeric(out$municipality_code))
-  expect_equal(out$municipality[1:2], c("Rio Branco", "Palmas"))
-  expect_equal(out$state[1:2], c("AC", "TO"))
+})
+
+test_that("a term with neither a polygon nor a point takes IBAMA's declared code, and is not compared with it", {
+  bytes <- csv_bytes(list(term(GEOM_AREA_EMBARGADA = "", NUM_LONGITUDE_TAD = "", NUM_LATITUDE_TAD = "")))
+  out <- load_fake(bytes = bytes)$result
+  expect_equal(out$muni_method, "declared")
+  expect_equal(out$municipality_code, 1200401)
+  expect_equal(out$municipality, "Rio Branco")
+  expect_true(is.na(out$muni_divergent))
+})
+
+test_that("a polygon GEOS refuses (a ring that does not close) does not stop the others: its term falls to the next tier", {
+  # IBAMA's term 1543288 (file of 2026-12-18): its last point is not its first, and once projected GEOS
+  # stops ("Points of LinearRing do not form a closed linestring") instead of answering
+  open_ring <- paste0(
+    "POLYGON ((-51.041598 -23.350747, -51.041629 -23.350809, -51.04167 -23.350864, -51.041747 -23.350975, ",
+    "-51.041897 -23.351006, -51.041731 -23.351047, -51.041712 -23.351023, -51.041657 -23.35094, ",
+    "-51.04162 -23.350897, -51.041576 -23.350799, -51.041569 -23.350785, -51.041573 -23.350391, ",
+    "-51.041622 -23.350399, -51.041606 -23.35071))"
+  )
+  g <- sf::st_transform(sf::st_as_sfc(open_ring, crs = 4674), municipal_overlay_crs())
+  # GEOS cannot even say whether it is valid (an exception, NA here); st_make_valid() stops on it,
+  # which made the repair of every polygon stop
+  expect_true(is.na(sf::st_is_valid(g, NA_on_exception = TRUE)))
+  terms <- list(term(), term(SEQ_TAD = "1543288", GEOM_AREA_EMBARGADA = open_ring, NUM_LONGITUDE_TAD = "", NUM_LATITUDE_TAD = ""))
+  out <- load_fake(bytes = csv_bytes(terms))$result
+  expect_equal(out$seq_tad, c("1875850", "1543288"))
+  expect_equal(out$muni_method, c("intersection", "declared")) # no point either: IBAMA's code
+  expect_equal(out$municipality_code, c(1200401, 1200401))
+  expect_false(sf::st_is_empty(out$geometry[2])) # the term keeps its own polygon, as IBAMA drew it
+})
+
+test_that("a polygon across two municipalities is one row for each, each with the piece inside it", {
+  across <- "POLYGON ((-67.65 -9.97, -67.55 -9.97, -67.55 -9.90, -67.65 -9.90, -67.65 -9.97))" # crosses -67.6
+  wide <- fake_municipalities()
+  wide$geometry[2] <- sf::st_polygon(list(rbind(c(-67.6, -10.1), c(-67.2, -10.1), c(-67.2, -9.8), c(-67.6, -9.8), c(-67.6, -10.1))))
+  withr::local_options(datazoom.amazonia.cache = FALSE)
+  testthat::local_mocked_bindings(
+    perform_download = function(path, temp, ...) {
+      if (grepl("\\.rds$", temp)) saveRDS(wide, temp) else writeBin(csv_bytes(list(term(GEOM_AREA_EMBARGADA = across))), temp)
+    }
+  )
+  out <- suppressMessages(load_ibama(dataset = "embargoed_areas"))
+  expect_equal(nrow(out), 2)
+  expect_setequal(out$municipality_code, c(1200401, 1721000))
+  expect_equal(out$seq_tad, c("1875850", "1875850"))
+  expect_false(sf::st_equals(out$geometry[1], out$geometry[2], sparse = FALSE)[1, 1])
+  expect_equal(sf::st_crs(out)$epsg, 4674)
+  albers <- sf::st_transform(out$geometry, municipal_overlay_crs())
+  expect_equal(as.numeric(sf::st_area(albers)), out$intersection_area_m2, tolerance = 1e-6)
+  expect_equal(sum(out$intersection_area_m2), out$source_area_m2[1], tolerance = 1e-6)
+  # put back together, the pieces are the term's polygon
+  whole <- sf::st_transform(sf::st_as_sfc(across, crs = 4674), municipal_overlay_crs())
+  expect_equal(as.numeric(sf::st_area(sf::st_union(albers))), as.numeric(sf::st_area(whole)), tolerance = 1e-6)
 })
 
 test_that("dates and times: ISO timestamps become a Date and a time; IBAMA's impossible dates are kept as they are, blanks are NA", {
@@ -209,7 +296,10 @@ test_that("identifiers stay text, leading zeros and all, and no column is lost: 
   expect_equal(out$embargoed_cpf_cnpj[1], "01234567890")
   expect_true(is.na(out$embargoed_cpf_cnpj[3])) # "" -> NA
   expect_equal(out$num_tad[1], "0278399")
-  expect_equal(ncol(out), 51 - 1 + 5 + 1 + 1) # - geom_area_embargada + 5 time columns + legal_amazon + geometry
+  # - geom_area_embargada - municipio, cod_municipio and uf (the mesh's replace them) + 5 time columns
+  # + 7 municipality fields + muni_method, the 3 overlay measures, code_muni_source, legal_amazon, muni_divergent
+  # + geometry
+  expect_equal(ncol(out), 51 - 1 - 3 + 5 + 7 + 7 + 1)
 })
 
 test_that("the English names are the shapefile's output names wherever the new table has the same thing; municipality, its code and legal_amazon sit before state", {
@@ -240,7 +330,7 @@ test_that("in Portuguese the source's own lowercase names are kept, with municip
   expect_equal(which(names(out) == "municipio") + 1:3, which(names(out) %in% c("cod_municipio", "amazonia_legal", "uf")))
   expect_equal(out$cod_municipio[1:2], c(1200401, 1721000))
   expect_s3_class(out$data_embargo, "Date")
-  expect_equal(ncol(out), 57)
+  expect_equal(ncol(out), 67) # as in English
   expect_equal(nrow(out), length(TERMS))
 })
 

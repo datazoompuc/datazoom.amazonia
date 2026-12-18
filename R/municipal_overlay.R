@@ -88,23 +88,33 @@ municipal_overlay_check_municipalities <- function(municipalities) {
 # a column that identifies each row (no missing values, no repeats).
 # `municipalities`: an sf object with one row per municipality.
 #
-# Returns an sf object in the equal-area CRS with the columns of `polygons`,
+# `prepared = TRUE` says `polygons` already went through municipal_overlay_prepare()
+# (load_ibama() does, to tell the polygons it can use from the ones it cannot), so
+# they are not repaired a second time.
+#
+# Everything is computed in the equal-area CRS (repair, cut, areas, slivers); only the
+# result is converted back, to the municipal mesh's own CRS (SIRGAS 2000 geographic,
+# EPSG:4674), so that the package returns coordinates, not a projection. The areas
+# stay the ones measured in Albers.
+#
+# Returns an sf object in the mesh's CRS with the columns of `polygons`,
 # the municipality fields, `source_area_m2` and `intersection_area_m2`.
 # Because each polygon row and each municipality row is unique, a
 # polygon-municipality pair yields exactly one row; a piece made of several
 # parts is a single multi-part geometry. Contacts along a boundary only, with
 # no area, create no row. A polygon that reaches no municipality is kept once,
 # with missing municipality fields and missing `intersection_area_m2`.
-municipal_overlay <- function(polygons, municipalities, id_column) {
+municipal_overlay <- function(polygons, municipalities, id_column, prepared = FALSE) {
   municipality_columns <- municipal_overlay_columns()
   municipal_overlay_check_municipalities(municipalities)
+  output_crs <- sf::st_crs(municipalities)
 
   ids <- polygons[[id_column]]
   if (is.null(ids) || anyNA(ids) || anyDuplicated(ids)) {
     stop("Internal error: `", id_column, "` must identify each source polygon.", call. = FALSE)
   }
 
-  polygons <- municipal_overlay_prepare(polygons)
+  if (!prepared) polygons <- municipal_overlay_prepare(polygons)
   municipalities <- municipal_overlay_prepare(municipalities[, municipality_columns])
 
   polygons$source_area_m2 <- as.numeric(sf::st_area(polygons))
@@ -145,7 +155,7 @@ municipal_overlay <- function(polygons, municipalities, id_column) {
     intersections <- rbind(intersections, unmatched)
   }
 
-  intersections
+  sf::st_transform(intersections, output_crs)
 }
 
 # For a source that declares a municipality for each polygon: TRUE where the
