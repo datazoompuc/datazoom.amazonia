@@ -338,10 +338,27 @@ test_that("the bundled certificates are what they claim: a self-signed root and 
   expect_equal(openssl("x509", "-in", shQuote(root), "-noout", "-checkend", day90)$status, 0L)
 })
 
+# The roots the operating system trusts, as one PEM file, or NA. On Linux that is the distribution's CA
+# bundle. On macOS it is the System Roots keychain, exported with `security`: /etc/ssl/cert.pem there is
+# a static bundle shipped with LibreSSL, not the system's trust store, and it lacks newer roots such as
+# GlobalSign Root R46 (this test failed on every macOS run against it).
+system_ca_bundle <- function() {
+  keychain <- "/System/Library/Keychains/SystemRootCertificates.keychain"
+  if (Sys.info()[["sysname"]] == "Darwin" && nzchar(Sys.which("security")) && file.exists(keychain)) {
+    pem <- suppressWarnings(system2("security", c("find-certificate", "-a", "-p", shQuote(keychain)), stdout = TRUE, stderr = FALSE))
+    if (length(pem) > 0 && any(grepl("BEGIN CERTIFICATE", pem, fixed = TRUE))) {
+      out <- tempfile(fileext = ".pem")
+      writeLines(pem, out)
+      return(out)
+    }
+  }
+  bundles <- c("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
+  bundles[file.exists(bundles)][1]
+}
+
 test_that("the bundled root is one the system already trusts, so the fallback adds no new trust anchor", {
   skip_if(Sys.which("openssl") == "", "the openssl command line is not available")
-  bundles <- c("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
-  bundle <- bundles[file.exists(bundles)][1]
+  bundle <- system_ca_bundle()
   skip_if(is.na(bundle), "no system CA bundle in a standard Linux/macOS location")
   root <- tempfile(fileext = ".pem")
   writeLines(pem_blocks(balanca_chain_file())[[1]], root)
