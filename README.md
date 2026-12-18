@@ -1295,10 +1295,13 @@ proceedings - Embargoed area totals - Fine totals and collection rates
     - `TRUE`: Individual-level records as originally recorded
     - `FALSE`: Treated/aggregated version of the data
 3.  **states**:
-    - Specifies which states to download (default: `"all"`)
+    - Specifies which states to return (default: `"all"`)
     - Single state example: `"AC"` (Acre)
     - Multiple states example: `c("AC", "AM", "AP")` (Acre, Amazonas,
       Amapá)
+    - The fines are published by IBAMA as one national file, which is
+      downloaded whole (about 25 to 30 MB, once per R session) even when
+      a single state is asked for
     - Does not apply to embargoed_areas dataset
 4.  **language**:
     - `"pt"`: Portuguese language labels and names
