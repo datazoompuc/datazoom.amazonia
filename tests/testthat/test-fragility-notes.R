@@ -45,8 +45,9 @@ tagged_sources <- list(
   # Added 2026-10-29 with resolve_imazon.R, rewritten 2026-10-30 when load_imazon()
   # moved off Google Drive: imazon.R has 3 (the undocumented dashboard feed itself,
   # the raw column names and value semantics the summary relies on, and the
-  # name + state join to the IBGE table).
-  list(r_path = file.path(pkg_root, "R", "imazon.R"), label = "R/imazon.R", min_tags = 3),
+  # name + state join to the IBGE table). 2026-12-17: 2 more for Ameaca e Pressao (its
+  # dashboard feed and list of periods, and the columns and coded words it reads).
+  list(r_path = file.path(pkg_root, "R", "imazon.R"), label = "R/imazon.R", min_tags = 5),
   list(r_path = file.path(pkg_root, "R", "prodes.R"), label = "R/prodes.R", min_tags = 4),
   list(r_path = file.path(pkg_root, "R", "baci.R"), label = "R/baci.R", min_tags = 3),
   # Added 2026-10-21 alongside PAM's two FRAGILITY_SOURCES rows: pam.R has 3

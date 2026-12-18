@@ -74,7 +74,7 @@ include_vignette <- function(f) {
 | **[PRODES](#prodes)** | _Yearly deforestation_ |
 | **[DETER](#deter)** | _Alerts on forest cover changes_ |
 | **[DEGRAD](#degrad)** | _Forest degradation_ |
-| **[Imazon](#imazon)** | _Monthly deforestation and degradation alerts_ |
+| **[Imazon](#imazon)** | _Monthly deforestation and degradation alerts; threat and pressure on protected areas_ |
 
 </td><td>
 
@@ -170,8 +170,6 @@ include_vignette("vignettes/DEGRAD.Rmd")
 ```{r results='asis', echo=FALSE}
 include_vignette("vignettes/IMAZON.Rmd")
 ```
-
-&#x1F534; This function uses the `googledrive` package to download data. In case of authentication errors, see [googledrive](#googledrive).
 
 ## IBAMA
 

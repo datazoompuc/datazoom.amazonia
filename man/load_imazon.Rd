@@ -2,16 +2,19 @@
 % Please edit documentation in R/imazon.R
 \name{load_imazon}
 \alias{load_imazon}
-\title{IMAZON - Deforestation and forest degradation alerts by municipality (SAD)}
+\title{IMAZON - Deforestation and forest degradation alerts by municipality (SAD), and threat and pressure on protected areas}
 \usage{
 load_imazon(dataset, raw_data = FALSE, time_period = NULL, language = "eng")
 }
 \arguments{
-\item{dataset}{A dataset name ("sad_deforestation" or "sad_degradation") with the
-deforestation or the forest degradation alerts, respectively.}
+\item{dataset}{A dataset name: "sad_deforestation" or "sad_degradation" (the SAD deforestation
+or forest degradation alerts, by municipality and month), or "threat_pressure" (Imazon's
+quarterly rankings of protected areas by threat and pressure of deforestation).}
 
 \item{raw_data}{A \code{boolean} setting the return of raw (\code{TRUE}) or processed (\code{FALSE}) data.
-With \code{TRUE}, the rows are exactly as Imazon publishes them (one per month, municipality and satellite sensor), for the years in \code{time_period}.}
+With \code{TRUE}, the rows are exactly as Imazon publishes them, for the years in \code{time_period}:
+one per month, municipality and satellite sensor for SAD; one per quarter, ranking, indicator and
+position for "threat_pressure".}
 
 \item{time_period}{A \code{numeric} indicating for which years the data will be loaded, in the format YYYY.
 Can be any vector of numbers, such as 2010:2012. By default (\code{NULL}) every year is returned.}
@@ -19,22 +22,44 @@ Can be any vector of numbers, such as 2010:2012. By default (\code{NULL}) every 
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble} with one row per municipality and month in which an alert was
-detected: the year, the month, the municipality's IBGE code, its name and state, and the
+For the SAD datasets, a \code{tibble} with one row per municipality and month in which an
+alert was detected: the year, the month, the municipality's IBGE code, its name and state, and the
 area of the alerts in square kilometers (summed over the satellite sensors that reported it).
 A municipality-month with no alert has no row.
+
+For "threat_pressure", a \code{tibble} with one row per quarter, ranking, indicator and position:
+the year, the quarter and its period, the ranking, the indicator (threat or pressure), the
+position (1 to 10), the number of 10 km cells with deforestation, and the name, type, category,
+use, jurisdiction and states of the protected area.
 }
 \description{
-Loads Imazon's SAD (Sistema de Alerta de Desmatamento): the area of
-forest cleared (deforestation) or degraded (fire, selective logging) that Imazon's
-satellite monitoring detected in each municipality of the Legal Amazon, month by
-month, since 2008. Published by Imazon at \url{https://dashboards.imazongeo.org.br/sad/}.
+Loads two kinds of data that Imazon publishes on its own dashboards.
+\strong{SAD} (Sistema de Alerta de Desmatamento): the area of forest cleared
+(deforestation) or degraded (fire, selective logging) that Imazon's satellite monitoring
+detected in each municipality of the Legal Amazon, month by month, since 2008
+(\url{https://dashboards.imazongeo.org.br/sad/}). \strong{Ameaça e Pressão} (threat and
+pressure): each quarter, the ten Indigenous Lands and conservation units with the most
+deforestation near them or inside them, since 2020
+(\url{https://dashboards.imazongeo.org.br/ap/}).
 }
 \details{
-Imazon publishes municipalities by name and state only, so the IBGE code
+Imazon publishes SAD's municipalities by name and state only, so the IBGE code
 (\code{municipality_code}) is added here by matching them with the package's
 \code{municipalities} table. A name Imazon writes with a state the table does not have
 for it (a few in the degradation alerts) keeps \code{NA} as its code, with a warning.
+
+"threat_pressure" is about protected areas, not municipalities. Imazon divides the Legal
+Amazon into cells of 10 km by 10 km and counts, each quarter, the cells with deforestation,
+each cell going to the closest protected area: a \emph{threat} when
+the deforestation is outside the area but within 10 km of it, a \emph{pressure} when it is
+inside. Imazon publishes only the ten areas with the most cells in each ranking (all areas,
+Indigenous Lands, federal conservation units and state conservation units, for threat and for
+pressure), so an area that does not appear in a quarter is not necessarily without
+deforestation, and no municipal version exists: the cell counts are not published per
+municipality (see the IMAZON vignette). The "overall" ranking repeats areas that are also in the
+other three, with the same counts: do not add the rankings together. The quarters are Imazon's:
+2020 is a single period (August 2019 to July 2020), and 2021 has three periods that are not
+calendar quarters; the \code{period} column says which.
 
 This replaces the data \code{load_imazon()} returned until version 1.2.0
 ("imazon_shp", a 0 to 3 classification of the municipalities, 2020), which was a file
@@ -48,6 +73,14 @@ data <- load_imazon(
   dataset = "sad_deforestation",
   raw_data = FALSE,
   time_period = 2020:2024,
+  language = "eng"
+)
+
+# download the quarterly rankings of protected areas by threat and pressure
+rankings <- load_imazon(
+  dataset = "threat_pressure",
+  raw_data = FALSE,
+  time_period = 2025,
   language = "eng"
 )
 \dontshow{\}) # examplesIf}

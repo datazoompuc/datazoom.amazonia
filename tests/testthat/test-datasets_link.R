@@ -417,16 +417,22 @@ fixture <- fixture %>%
 # resolve_imazon.R from the dashboard's own list of periods, so the golden
 # comparison below blanks it on both sides and the test after it asserts it.
 # docs_url and resolver were populated too (not datasets_link() columns).
+# 2026-12-17: a third new row, threat_pressure (Imazon's quarterly Ameaca e Pressao
+# rankings of protected areas, from the dashboard next to SAD's). It is one row for all
+# of its files: the url is a template, .../download/$year$/$file_name$.csv, whose year
+# and quarter load_imazon() fills in from the dashboard's own list of periods.
+# available_geo is "protected_area": no municipality exists in that product.
 fixture <- fixture %>%
   dplyr::filter(!(survey == "imazon" & dataset == "imazon_shp")) %>%
   dplyr::bind_rows(
     tibble::tibble(
-      survey = "imazon", dataset = c("sad_deforestation", "sad_degradation"),
+      survey = "imazon", dataset = c("sad_deforestation", "sad_degradation", "threat_pressure"),
       sidra_code = NA_character_, available_time = NA_character_,
-      available_geo = "municipality",
+      available_geo = c("municipality", "municipality", "protected_area"),
       url = c(
         "https://dashboards.imazongeo.org.br/sad/api/sad/desmatamento/municipios.csv",
-        "https://dashboards.imazongeo.org.br/sad/api/sad/degradacao/municipios.csv"
+        "https://dashboards.imazongeo.org.br/sad/api/sad/degradacao/municipios.csv",
+        "https://dashboards.imazongeo.org.br/ap/api/ap/download/$year$/$file_name$.csv"
       )
     )
   )
@@ -500,17 +506,18 @@ test_that("ppm's available_time follows IBGE's coverage: same start years, end y
   expect_true(all(last_year(new$available_time) >= 2025))
 })
 
-test_that("imazon's two SAD datasets start in 2008 and reach at least 2025; imazon_shp is gone (delta #20)", {
+test_that("imazon's two SAD datasets start in 2008 and reach at least 2025, its protected-area rankings start in 2020; imazon_shp is gone (delta #20)", {
   new <- datasets_link(source = "imazon")
-  expect_setequal(new$dataset, c("sad_deforestation", "sad_degradation"))
+  expect_setequal(new$dataset, c("sad_deforestation", "sad_degradation", "threat_pressure"))
   expect_false("imazon_shp" %in% datasets_link()$dataset)
+  new <- new[order(match(new$dataset, c("sad_deforestation", "sad_degradation", "threat_pressure"))), ]
 
   first_year <- function(x) as.integer(sub("-.*", "", x))
   last_year <- function(x) as.integer(sub(".*(-|, )", "", x))
 
-  expect_equal(first_year(new$available_time), c(2008L, 2008L))
+  expect_equal(first_year(new$available_time), c(2008L, 2008L, 2020L))
   expect_true(all(last_year(new$available_time) >= 2025))
-  expect_equal(unique(new$available_geo), "municipality")
+  expect_equal(new$available_geo, c("municipality", "municipality", "protected_area"))
   expect_true(all(is.na(new$sidra_code)))
 })
 

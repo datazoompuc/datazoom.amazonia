@@ -498,12 +498,12 @@ test_that("datasets_link() keeps the same rows/columns and differs in exactly 42
   )
   new_snap <- new_snap[new_snap$survey != "comex_dic", ]
 
-  # imazon: one dataset out, two others in (delta #20, 2026-10-30, test-datasets_link.R).
-  # Neither is a changed cell on a row both snapshots have, so both sides are set aside
-  # and the count below stays 42; the three cells the capture holds for imazon_shp are
-  # in KNOWN_POST_CAPTURE_DELTAS for the per-field test above.
+  # imazon: one dataset out, three others in (delta #20, 2026-10-30 and 2026-12-17,
+  # test-datasets_link.R). None is a changed cell on a row both snapshots have, so both
+  # sides are set aside and the count below stays 42; the three cells the capture holds
+  # for imazon_shp are in KNOWN_POST_CAPTURE_DELTAS for the per-field test above.
   expect_equal(old_snap$dataset[old_snap$survey == "imazon"], "imazon_shp")
-  expect_setequal(new_snap$dataset[new_snap$survey == "imazon"], c("sad_deforestation", "sad_degradation"))
+  expect_setequal(new_snap$dataset[new_snap$survey == "imazon"], c("sad_deforestation", "sad_degradation", "threat_pressure"))
   old_snap <- old_snap[old_snap$survey != "imazon", ]
   new_snap <- new_snap[new_snap$survey != "imazon", ]
 
