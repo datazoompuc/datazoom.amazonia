@@ -122,7 +122,12 @@ load_cempre <- function(dataset = "cempre", raw_data = FALSE,
 
   ## Download separate by sectors
   if (sectors) {
-    year_cnaes <- purrr::cross2(as.character(param$time_period), as.list(cempre_sectors))
+    year_cnaes <- unlist(
+      lapply(as.list(cempre_sectors), function(s) {
+        lapply(as.character(param$time_period), function(y) list(y, s))
+      }),
+      recursive = FALSE
+    )
 
     dat <- year_cnaes %>%
       purrr::map(function(year_cnae) {
