@@ -16,7 +16,7 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674). With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
+A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), with one row per term, or per term and municipality for a polygon that reaches several. With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
 }
 \description{
 Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
@@ -26,7 +26,7 @@ Loads information on environmental fines and on embargoed areas, from IBAMA's op
 
 About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
 
-\code{municipality_code} is IBAMA's own IBGE code, kept only where it is one (\code{NA} for the few terms registered with a code IBGE does not have, such as a "provisional municipality"). Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
+The municipality comes from the package's municipal mesh, in three tiers recorded in \code{muni_method} (\code{metodo_municipio}): "intersection", the polygon crossed with the mesh, one row per municipality it reaches, each row with the term's whole polygon and with \code{source_area_m2}, \code{intersection_area_m2} and \code{is_sliver}; "point", for a term without a polygon, the municipality that contains its reference point; "declared", otherwise, IBAMA's own IBGE code where the mesh has it. \code{code_muni_source} (\code{cod_municipio_fonte}) is IBAMA's code, and \code{muni_divergent} (\code{divergencia_municipio}) flags a placed municipality that differs from it. A term none of the tiers places (a code IBGE does not have, such as a "provisional municipality", and no polygon or point) keeps \code{NA} municipality fields. Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
 
 Until this version \code{"embargoed_areas"} was read from a shapefile that IBAMA took offline, and returned a plain \code{tibble} with a point (\code{longitude}, \code{latitude}) per area. The point is still there, as the reference location of the term, next to the polygons.
 }

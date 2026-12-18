@@ -7,13 +7,13 @@
 #' @param states A \code{string} specifying for which states to return data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). The fines are published as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) whatever \code{states} is; \code{states} chooses which states are read from it. Does not apply to the "embargoed_areas" dataset.
 #' @param language A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.
 #'
-#' @return A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674). With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
+#' @return A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), with one row per term, or per term and municipality for a polygon that reaches several. With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
 #'
 #' @details \code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's open-data tables of fines, published as one zip with a CSV per state; the requested states are bound together, their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}. Until this version they were read from per-state files that IBAMA stopped updating in April 2026, and in which some penalty values of \code{"collected_fines"} came out 10 or 100 times too big.
 #'
 #' About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
 #'
-#' \code{municipality_code} is IBAMA's own IBGE code, kept only where it is one (\code{NA} for the few terms registered with a code IBGE does not have, such as a "provisional municipality"). Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
+#' The municipality comes from the package's municipal mesh, in three tiers recorded in \code{muni_method} (\code{metodo_municipio}): "intersection", the polygon crossed with the mesh, one row per municipality it reaches, each row with the term's whole polygon and with \code{source_area_m2}, \code{intersection_area_m2} and \code{is_sliver}; "point", for a term without a polygon, the municipality that contains its reference point; "declared", otherwise, IBAMA's own IBGE code where the mesh has it. \code{code_muni_source} (\code{cod_municipio_fonte}) is IBAMA's code, and \code{muni_divergent} (\code{divergencia_municipio}) flags a placed municipality that differs from it. A term none of the tiers places (a code IBGE does not have, such as a "provisional municipality", and no polygon or point) keeps \code{NA} municipality fields. Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
 #'
 #' Until this version \code{"embargoed_areas"} was read from a shapefile that IBAMA took offline, and returned a plain \code{tibble} with a point (\code{longitude}, \code{latitude}) per area. The point is still there, as the reference location of the term, next to the polygons.
 #'
@@ -153,224 +153,10 @@ load_ibama <- function(dataset,
   ## Data Engineering ##
   ######################
 
+  # embargoed_areas is a different table from the fines: IBAMA's open-data CSV of embargo terms,
+  # one row per term, with the polygon as WKT. ibama_embargoed_areas() (below) treats it.
   if (dataset == "embargoed_areas") {
-    dat <- dat %>%
-      dplyr::bind_rows() %>%
-      janitor::clean_names() %>%
-      dplyr::mutate(dplyr::across(dplyr::where(is.character), ~ dplyr::na_if(.x, "")))
-
-    for (col_dt in intersect(c("dat_embargo", "dat_impressao", "dat_ult_alter_geom"), names(dat))) {
-      date_col <- sub("^dat_", "data_", col_dt)
-      time_col <- sub("^dat_", "hora_", col_dt)
-      parts <- strsplit(as.character(dat[[col_dt]]), " ", fixed = TRUE)
-      dat[[date_col]] <- as.Date(vapply(parts, function(p) if (length(p) >= 1) p[1] else NA_character_, character(1)), format = "%Y-%m-%d")
-      dat[[time_col]] <- vapply(parts, function(p) if (length(p) >= 2) p[2] else NA_character_, character(1))
-    }
-
-    if ("qtd_area_embargada" %in% names(dat)) {
-      dat$qtd_area_embargada <- suppressWarnings(as.numeric(gsub(",", ".", as.character(dat$qtd_area_embargada), fixed = TRUE)))
-    }
-
-    dat$code_muni_fonte <- if ("cod_municipio" %in% names(dat)) {
-      suppressWarnings(as.numeric(dat$cod_municipio))
-    } else {
-      NA_real_
-    }
-    dat$ibama_row_id <- seq_len(nrow(dat))
-
-    munic <- external_download(source = "internal", dataset = "geo_municipalities")
-    muni_cols <- municipal_overlay_columns()
-    munic_lookup <- sf::st_drop_geometry(munic)[, muni_cols, drop = FALSE]
-
-    has_wkt <- if ("geom_area_embargada" %in% names(dat)) {
-      !is.na(dat$geom_area_embargada) & nzchar(trimws(dat$geom_area_embargada))
-    } else {
-      rep(FALSE, nrow(dat))
-    }
-
-    valid_idx <- integer(0)
-    valid_geoms <- list()
-    if (any(has_wkt)) {
-      cand_idx <- which(has_wkt)
-      for (k in seq_along(cand_idx)) {
-        i <- cand_idx[k]
-        g <- tryCatch({
-          sfc <- sf::st_as_sfc(dat$geom_area_embargada[i], crs = 4674)
-          sfc <- sf::st_make_valid(sfc)
-          if (length(sfc) == 1 && !sf::st_is_empty(sfc) && all(sf::st_is_valid(sfc))) sfc[[1]] else NULL
-        }, error = function(e) NULL)
-        if (!is.null(g)) {
-          valid_idx <- c(valid_idx, i)
-          valid_geoms[[length(valid_geoms) + 1L]] <- g
-        }
-      }
-    }
-
-    overlay_df <- NULL
-    if (length(valid_idx)) {
-      poly_sf <- sf::st_sf(
-        dat[valid_idx, , drop = FALSE],
-        geometry = sf::st_sfc(valid_geoms, crs = 4674)
-      )
-      overlay_df <- sf::st_drop_geometry(
-        municipal_overlay(polygons = poly_sf, municipalities = munic, id_column = "ibama_row_id")
-      )
-      overlay_df$muni_method <- ifelse(is.na(overlay_df$code_muni), NA_character_, "intersection")
-      unmatched_overlay <- is.na(overlay_df$code_muni) & !is.na(overlay_df$code_muni_fonte)
-      if (any(unmatched_overlay)) {
-        idx_m <- match(overlay_df$code_muni_fonte[unmatched_overlay], as.numeric(munic_lookup$code_muni))
-        for (col in muni_cols) {
-          overlay_df[[col]][unmatched_overlay] <- munic_lookup[[col]][idx_m]
-        }
-        overlay_df$code_muni[unmatched_overlay] <- overlay_df$code_muni_fonte[unmatched_overlay]
-        overlay_df$muni_method[unmatched_overlay] <- "declared"
-      }
-    }
-
-    no_geom_idx <- setdiff(seq_len(nrow(dat)), valid_idx)
-    no_geom_df <- NULL
-    if (length(no_geom_idx)) {
-      no_geom_df <- dat[no_geom_idx, , drop = FALSE]
-      for (col in muni_cols) {
-        no_geom_df[[col]] <- munic_lookup[[col]][NA_integer_]
-      }
-      no_geom_df$code_muni <- NA_real_
-      no_geom_df$source_area_m2 <- NA_real_
-      no_geom_df$intersection_area_m2 <- NA_real_
-      no_geom_df$is_sliver <- NA
-      no_geom_df$muni_method <- NA_character_
-
-      # 2nd tier: point-in-polygon using NUM_LONGITUDE_TAD / NUM_LATITUDE_TAD
-      lon_pt <- if ("num_longitude_tad" %in% names(no_geom_df)) {
-        suppressWarnings(as.numeric(gsub(",", ".", as.character(no_geom_df$num_longitude_tad), fixed = TRUE)))
-      } else {
-        rep(NA_real_, nrow(no_geom_df))
-      }
-      lat_pt <- if ("num_latitude_tad" %in% names(no_geom_df)) {
-        suppressWarnings(as.numeric(gsub(",", ".", as.character(no_geom_df$num_latitude_tad), fixed = TRUE)))
-      } else {
-        rep(NA_real_, nrow(no_geom_df))
-      }
-      valid_pt <- !is.na(lon_pt) & !is.na(lat_pt) &
-        lon_pt >= -75 & lon_pt <= -28 & lat_pt >= -35 & lat_pt <= 6
-
-      if (any(valid_pt)) {
-        pt_sf <- sf::st_as_sf(
-          data.frame(
-            ibama_row_id = no_geom_df$ibama_row_id[valid_pt],
-            lon = lon_pt[valid_pt],
-            lat = lat_pt[valid_pt]
-          ),
-          coords = c("lon", "lat"),
-          crs = 4674
-        )
-        pt_sf <- sf::st_transform(pt_sf, municipal_overlay_crs())
-        munic_albers <- municipal_overlay_prepare(munic[, muni_cols])
-        pt_joined <- sf::st_drop_geometry(
-          sf::st_join(pt_sf, munic_albers, join = sf::st_within, left = TRUE)
-        )
-        pt_joined <- pt_joined[!duplicated(pt_joined$ibama_row_id), , drop = FALSE]
-        matched_pt <- !is.na(pt_joined$code_muni)
-        if (any(matched_pt)) {
-          target_rows <- match(pt_joined$ibama_row_id[matched_pt], no_geom_df$ibama_row_id)
-          for (col in muni_cols) {
-            no_geom_df[[col]][target_rows] <- pt_joined[[col]][matched_pt]
-          }
-          no_geom_df$muni_method[target_rows] <- "point"
-        }
-      }
-
-      # 3rd tier: fallback to source-declared COD_MUNICIPIO
-      still_unmatched <- is.na(no_geom_df$code_muni) & !is.na(no_geom_df$code_muni_fonte)
-      if (any(still_unmatched)) {
-        idx_m <- match(no_geom_df$code_muni_fonte[still_unmatched], as.numeric(munic_lookup$code_muni))
-        for (col in muni_cols) {
-          no_geom_df[[col]][still_unmatched] <- munic_lookup[[col]][idx_m]
-        }
-        no_geom_df$code_muni[still_unmatched] <- no_geom_df$code_muni_fonte[still_unmatched]
-        no_geom_df$muni_method[still_unmatched] <- "declared"
-      }
-    }
-
-    dat <- dplyr::bind_rows(overlay_df, no_geom_df) %>%
-      dplyr::select(-dplyr::any_of(c("ibama_row_id", "geom_area_embargada"))) %>%
-      dplyr::left_join(
-        datazoom.amazonia::municipalities %>% dplyr::select(code_muni, legal_amazon),
-        by = "code_muni"
-      ) %>%
-      # NA where the municipality IS the declared one (muni_method
-      # "declared"): there is nothing independent to compare it with
-      dplyr::mutate(
-        muni_divergent = dplyr::if_else(
-          muni_method %in% "declared",
-          NA,
-          municipal_divergence(code_muni, code_muni_fonte)
-        )
-      ) %>%
-      tibble::as_tibble()
-
-    if (param$language == "pt") {
-      dat <- dat %>%
-        dplyr::mutate(
-          muni_method = dplyr::recode(
-            muni_method,
-            "intersection" = "intersecao",
-            "point" = "ponto",
-            "declared" = "declarado",
-            .default = muni_method
-          )
-        )
-      dat_mod <- dat %>%
-        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad", "uf"))) %>%
-        dplyr::rename(dplyr::any_of(c(
-          cod_municipio = "code_muni",
-          municipio = "name_muni",
-          cod_uf = "code_state",
-          uf = "abbrev_state",
-          nome_uf = "name_state",
-          cod_regiao = "code_region",
-          regiao = "name_region",
-          cod_municipio_fonte = "code_muni_fonte",
-          divergencia_municipio = "muni_divergent",
-          metodo_municipio = "muni_method",
-          area_fonte_m2 = "source_area_m2",
-          area_intersecao_m2 = "intersection_area_m2",
-          e_lasca = "is_sliver",
-          amazonia_legal = "legal_amazon"
-        )))
-    } else {
-      dat_mod <- dat %>%
-        dplyr::select(-dplyr::any_of(c("municipio", "cod_municipio", "cod_uf_tad", "uf"))) %>%
-        dplyr::rename(dplyr::any_of(c(
-          municipality_code = "code_muni",
-          municipality = "name_muni",
-          state_code = "code_state",
-          state = "abbrev_state",
-          state_name = "name_state",
-          region_code = "code_region",
-          region = "name_region",
-          code_muni_source = "code_muni_fonte",
-          location_description = "des_localizacao",
-          embargoed_person_name = "nome_embargado",
-          embargoed_cpf_cnpj = "cpf_cnpj_embargado",
-          process_number = "num_processo",
-          tad_description = "des_tad",
-          embargo_date = "data_embargo",
-          embargo_time = "hora_embargo",
-          print_date = "data_impressao",
-          print_time = "hora_impressao",
-          last_geom_update_date = "data_ult_alter_geom",
-          last_geom_update_time = "hora_ult_alter_geom",
-          infringement_number = "num_auto_infracao",
-          embargoed_area_amount = "qtd_area_embargada",
-          fiscal_action = "cd_acao_fiscalizatoria",
-          fiscal_order = "ordem_fiscalizacao",
-          longitude = "num_longitude_tad",
-          latitude = "num_latitude_tad"
-        )))
-    }
-
-    return(dat_mod)
+    return(ibama_embargoed_areas(dat[["all"]], language = param$language))
   }
 
   # What follows is the fines' treatment.
@@ -672,9 +458,9 @@ ibama_read_fines_zip <- function(zip, states, entry) {
 # columns. external_download() hands it over with every column as text (R/download.R:
 # read as numbers, the process numbers lose their leading zero). What this treats:
 #
-#   * municipalities: COD_MUNICIPIO is IBGE's 7-digit code (IBAMA's data dictionary says so,
-#     and 117,413 of the 117,453 terms have a code municipalities has). It is joined on that
-#     code, not on the name, which the shapefile this replaced needed 41 spelling fixes for;
+#   * municipalities: placed by the polygon, else the reference point, else COD_MUNICIPIO (IBGE's
+#     7-digit code, which 117,413 of the 117,453 terms have), never by the name, which the
+#     shapefile this replaced needed 41 spelling fixes for. See ibama_embargo_municipalities();
 #   * dates: ISO 8601 timestamps ("2026-10-26 15:48:09"), split into a date and a time as
 #     the shapefile's were. They are IBAMA's own, typing errors included (see load_ibama()'s
 #     details), so nothing is "corrected";
@@ -717,10 +503,10 @@ ibama_embargo_timestamps <- list(
 )
 
 # new name = lowercase source name. The English names are the shapefile's output names
-# wherever the new table has the same thing; everything else keeps its source name.
+# wherever the new table has the same thing; everything else keeps its source name. The
+# municipality's fields come from the municipal mesh instead (ibama_embargo_muni_renames).
 ibama_embargo_renames <- list(
   eng = c(
-    municipality = "municipio", municipality_code = "cod_municipio", state = "uf",
     location_description = "des_localizacao", embargoed_person_name = "nome_embargado",
     embargoed_cpf_cnpj = "cpf_cnpj_embargado", process_number = "num_processo",
     tad_description = "des_tad", infringement_number = "num_auto_infracao",
@@ -728,7 +514,7 @@ ibama_embargo_renames <- list(
     fiscal_order = "ordem_fiscalizacao", longitude = "num_longitude_tad",
     latitude = "num_latitude_tad", report_last_update = "ultima_atualizacao_relatorio"
   ),
-  pt = c(amazonia_legal = "legal_amazon")
+  pt = character(0)
 )
 
 #' The treated embargo terms, as an sf object. `dat` is the CSV with every column as text.
@@ -765,16 +551,6 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
   }
   dat$geom_area_embargada <- NULL
 
-  ## Municipality: IBAMA's IBGE code, kept where IBGE has it
-
-  geo <- datazoom.amazonia::municipalities %>%
-    dplyr::select(code_muni, legal_amazon)
-
-  dat <- dat %>%
-    dplyr::mutate(cod_municipio = suppressWarnings(as.numeric(cod_municipio))) %>%
-    dplyr::mutate(cod_municipio = dplyr::if_else(cod_municipio %in% geo$code_muni, cod_municipio, NA_real_)) %>%
-    dplyr::left_join(geo, by = c("cod_municipio" = "code_muni"))
-
   ## Numbers
 
   dat <- dat %>%
@@ -788,6 +564,35 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
         ~ as.POSIXct(.x, format = "%Y-%m-%d %H:%M:%S")
       )
     )
+
+  ## Municipality: the polygon crossed with the municipal mesh, else the reference point, else
+  ## IBAMA's declared code (ibama_embargo_municipalities()). A polygon that reaches several
+  ## municipalities is one row per term and municipality, each with the term's whole polygon.
+
+  code_declared <- suppressWarnings(as.numeric(dat$cod_municipio))
+  pairs <- ibama_embargo_municipalities(
+    geometry = geometry,
+    lon = if ("num_longitude_tad" %in% names(dat)) dat$num_longitude_tad else rep(NA_real_, nrow(dat)),
+    lat = if ("num_latitude_tad" %in% names(dat)) dat$num_latitude_tad else rep(NA_real_, nrow(dat)),
+    code_declared = code_declared
+  )
+
+  # IBAMA's own municipality fields give way to the mesh's; its code is kept as code_muni_fonte
+  dat <- dat[pairs$row, setdiff(names(dat), c("municipio", "cod_municipio", "uf")), drop = FALSE]
+  geometry <- geometry[pairs$row]
+  pairs$code_muni_fonte <- code_declared[pairs$row]
+  pairs$row <- NULL
+  pairs$legal_amazon <- datazoom.amazonia::municipalities$legal_amazon[
+    match(pairs$code_muni, datazoom.amazonia::municipalities$code_muni)
+  ]
+  # NA where the municipality IS the declared one: there is nothing independent to compare it with
+  pairs$muni_divergent <- ifelse(
+    pairs$muni_method %in% "declared", NA, municipal_divergence(pairs$code_muni, pairs$code_muni_fonte)
+  )
+  if (language == "pt") {
+    pairs$muni_method <- unname(c(intersection = "intersecao", point = "ponto", declared = "declarado")[pairs$muni_method])
+  }
+  dat <- dplyr::bind_cols(tibble::as_tibble(pairs), dat)
 
   ## Dates: "YYYY-MM-DD HH:MM:SS" -> a date and a time
 
@@ -808,13 +613,126 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
   ## Names
 
   dat <- dat %>%
-    dplyr::rename(dplyr::any_of(ibama_embargo_renames[[lang]]))
-
-  if (lang == "pt") {
-    dat <- dplyr::relocate(dat, dplyr::any_of(c("municipio", "cod_municipio", "amazonia_legal")), .before = dplyr::any_of("uf"))
-  } else {
-    dat <- dplyr::relocate(dat, dplyr::any_of(c("municipality", "municipality_code", "legal_amazon")), .before = dplyr::any_of("state"))
-  }
+    dplyr::rename(dplyr::any_of(c(ibama_embargo_renames[[lang]], ibama_embargo_muni_renames[[lang]]))) %>%
+    dplyr::relocate(dplyr::any_of(ibama_embargo_muni_order[[lang]]))
 
   sf::st_sf(dat, geometry = geometry)
+}
+
+# The municipality fields (from the municipal mesh) and the overlay's own columns: new name =
+# the name ibama_embargo_municipalities() gives them. Kept apart from ibama_embargo_renames,
+# whose values are all IBAMA's column names (test-ibama-resolver.R checks that).
+ibama_embargo_muni_renames <- list(
+  eng = c(
+    municipality_code = "code_muni", municipality = "name_muni", legal_amazon = "legal_amazon",
+    state_code = "code_state", state = "abbrev_state", state_name = "name_state",
+    region_code = "code_region", region = "name_region", code_muni_source = "code_muni_fonte"
+  ),
+  pt = c(
+    cod_municipio = "code_muni", municipio = "name_muni", amazonia_legal = "legal_amazon",
+    cod_uf = "code_state", uf = "abbrev_state", nome_uf = "name_state",
+    cod_regiao = "code_region", regiao = "name_region", cod_municipio_fonte = "code_muni_fonte",
+    divergencia_municipio = "muni_divergent", metodo_municipio = "muni_method",
+    area_fonte_m2 = "source_area_m2", area_intersecao_m2 = "intersection_area_m2", e_lasca = "is_sliver"
+  )
+)
+
+# The municipality's columns go first, municipality, its code and legal_amazon before state.
+ibama_embargo_muni_order <- list(
+  eng = c(
+    "municipality", "municipality_code", "legal_amazon", "state", "state_code", "state_name",
+    "region_code", "region", "code_muni_source", "muni_method", "muni_divergent",
+    "source_area_m2", "intersection_area_m2", "is_sliver"
+  ),
+  pt = c(
+    "municipio", "cod_municipio", "amazonia_legal", "uf", "cod_uf", "nome_uf", "cod_regiao", "regiao",
+    "cod_municipio_fonte", "metodo_municipio", "divergencia_municipio",
+    "area_fonte_m2", "area_intersecao_m2", "e_lasca"
+  )
+)
+
+# Each term's municipality, in three tiers (#388):
+#   1. "intersection": the term's polygon (repaired with sf::st_make_valid()) crossed with the
+#      municipal mesh by municipal_overlay() -- one row per municipality it reaches, with
+#      source_area_m2, intersection_area_m2 and is_sliver; a valid polygon outside the mesh
+#      falls back to the declared code;
+#   2. "point": for a term without a usable polygon, its reference point (lon, lat) inside a
+#      municipality of the mesh;
+#   3. "declared": IBAMA's COD_MUNICIPIO, where it is a code the mesh has.
+# Returns a data.frame with `row` (the term's position, repeated for each of its municipalities,
+# in the terms' order), the mesh's municipality fields, muni_method, source_area_m2,
+# intersection_area_m2 and is_sliver. A term none of the tiers places is one row of NAs.
+ibama_embargo_municipalities <- function(geometry, lon, lat, code_declared) {
+  munic <- external_download(source = "internal", dataset = "geo_municipalities")
+  muni_cols <- municipal_overlay_columns()
+  lookup <- as.data.frame(sf::st_drop_geometry(munic))[, muni_cols, drop = FALSE]
+  n <- length(geometry)
+
+  blank <- function(rows) {
+    out <- lookup[rep(NA_integer_, length(rows)), , drop = FALSE]
+    rownames(out) <- NULL
+    out$row <- rows
+    out$muni_method <- rep(NA_character_, length(rows))
+    out$source_area_m2 <- rep(NA_real_, length(rows))
+    out$intersection_area_m2 <- rep(NA_real_, length(rows))
+    out$is_sliver <- rep(NA, length(rows))
+    out
+  }
+  declare <- function(out, which) {
+    idx <- match(code_declared[out$row[which]], as.numeric(lookup$code_muni))
+    for (col in muni_cols) out[[col]][which] <- lookup[[col]][idx]
+    out$muni_method[which] <- ifelse(is.na(idx), NA_character_, "declared")
+    out
+  }
+
+  # 1. polygons
+  usable <- vapply(seq_len(n), function(i) {
+    g <- geometry[i]
+    if (sf::st_is_empty(g) || !sf::st_geometry_type(g) %in% c("POLYGON", "MULTIPOLYGON")) {
+      return(FALSE)
+    }
+    g <- tryCatch(sf::st_make_valid(g), error = function(e) NULL)
+    !is.null(g) && !sf::st_is_empty(g) && all(sf::st_is_valid(g))
+  }, logical(1))
+
+  pieces <- list()
+  if (any(usable)) {
+    polygons <- sf::st_sf(row = which(usable), geometry = sf::st_make_valid(geometry[usable]))
+    over <- as.data.frame(sf::st_drop_geometry(municipal_overlay(polygons, munic, id_column = "row")))
+    out <- blank(over$row)
+    for (col in c(muni_cols, "source_area_m2", "intersection_area_m2", "is_sliver")) out[[col]] <- over[[col]]
+    out$muni_method <- ifelse(is.na(out$code_muni), NA_character_, "intersection")
+    outside <- is.na(out$code_muni)
+    if (any(outside)) out <- declare(out, outside)
+    pieces[[1]] <- out
+  }
+
+  # 2. points, 3. the declared code
+  rest <- which(!usable)
+  if (length(rest)) {
+    out <- blank(rest)
+    ok <- !is.na(lon[rest]) & !is.na(lat[rest]) &
+      lon[rest] >= -75 & lon[rest] <= -28 & lat[rest] >= -35 & lat[rest] <= 6
+    if (any(ok)) {
+      points <- sf::st_as_sf(
+        data.frame(row = rest[ok], lon = lon[rest][ok], lat = lat[rest][ok]),
+        coords = c("lon", "lat"), crs = 4674
+      )
+      points <- sf::st_transform(points, municipal_overlay_crs())
+      mesh <- municipal_overlay_prepare(munic[, muni_cols])
+      hit <- sf::st_drop_geometry(sf::st_join(points, mesh, join = sf::st_within, left = TRUE))
+      hit <- hit[!duplicated(hit$row) & !is.na(hit$code_muni), , drop = FALSE]
+      at <- match(hit$row, out$row)
+      for (col in muni_cols) out[[col]][at] <- hit[[col]]
+      out$muni_method[at] <- "point"
+    }
+    left <- is.na(out$code_muni)
+    if (any(left)) out <- declare(out, left)
+    pieces[[length(pieces) + 1]] <- out
+  }
+
+  out <- do.call(rbind, pieces)
+  out <- out[order(out$row), , drop = FALSE]
+  rownames(out) <- NULL
+  out[, c("row", muni_cols, "muni_method", "source_area_m2", "intersection_area_m2", "is_sliver")]
 }
