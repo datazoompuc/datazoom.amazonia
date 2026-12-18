@@ -524,6 +524,36 @@ fixture <- fixture %>%
     )
   )
 
+# Delta #20 -- imazon (2026-10-30; see actions/scrapers/resolve_imazon.R's header).
+# imazon_shp -- a 0-to-3 classification of the municipalities, read from a file on
+# a personal Google Drive -- is gone, and load_imazon() now returns Imazon's SAD
+# alerts, read from the CSV files behind Imazon's own dashboard: two genuinely new
+# rows (like delta #14's and #16's), not changed cells. available_time ("2008-2026";
+# "2008-2024, 2026" for the degradation alerts, which have no 2025) is written by
+# resolve_imazon.R from the dashboard's own list of periods, so the golden
+# comparison below blanks it on both sides and the test after it asserts it.
+# docs_url and resolver were populated too (not datasets_link() columns).
+# 2026-12-17: a third new row, threat_pressure (Imazon's quarterly Ameaca e Pressao
+# rankings of protected areas, from the dashboard next to SAD's). It is one row for all
+# of its files: the url is a template, .../download/$year$/$file_name$.csv, whose year
+# and quarter load_imazon() fills in from the dashboard's own list of periods.
+# available_geo is "protected_area": no municipality exists in that product.
+fixture <- fixture %>%
+  dplyr::filter(!(survey == "imazon" & dataset == "imazon_shp")) %>%
+  dplyr::bind_rows(
+    tibble::tibble(
+      survey = "imazon", dataset = c("sad_deforestation", "sad_degradation", "threat_pressure"),
+      sidra_code = NA_character_, available_time = NA_character_,
+      available_geo = c("municipality", "municipality", "protected_area"),
+      url = c(
+        "https://dashboards.imazongeo.org.br/sad/api/sad/desmatamento/municipios.csv",
+        "https://dashboards.imazongeo.org.br/sad/api/sad/degradacao/municipios.csv",
+        "https://dashboards.imazongeo.org.br/ap/api/ap/download/$year$/$file_name$.csv"
+      )
+    )
+  )
+
+
 # Delta #23 -- available_time coverage (2026-11-01; see resolve_mapbiomas.R,
 # resolve_epe.R and resolve_aneel.R). Two changes:
 #   * A `geo_level` column, and one line per row for a dataset whose rows
@@ -635,6 +665,10 @@ test_that("datasets_link() matches the golden fixture (schema normalization is a
   actual$available_time[actual$survey == "sigmine"] <- NA_character_
   expected$available_time[expected$survey == "sigmine"] <- NA_character_
 
+  # imazon's available_time is asserted on its own in the test after ppm's (delta #20).
+  actual$available_time[actual$survey == "imazon"] <- NA_character_
+  expected$available_time[expected$survey == "imazon"] <- NA_character_
+
   expect_equal(actual, expected)
 })
 
@@ -699,6 +733,21 @@ test_that("ppm's available_time follows IBGE's coverage: same start years, end y
   # ... and the old ranges were two editions behind
   expect_true(all(last_year(old$available_time) == 2023))
   expect_true(all(last_year(new$available_time) >= 2025))
+})
+
+test_that("imazon's two SAD datasets start in 2008 and reach at least 2025, its protected-area rankings start in 2020; imazon_shp is gone (delta #20)", {
+  new <- datasets_link(source = "imazon")
+  expect_setequal(new$dataset, c("sad_deforestation", "sad_degradation", "threat_pressure"))
+  expect_false("imazon_shp" %in% datasets_link()$dataset)
+  new <- new[order(match(new$dataset, c("sad_deforestation", "sad_degradation", "threat_pressure"))), ]
+
+  first_year <- function(x) as.integer(sub("-.*", "", x))
+  last_year <- function(x) as.integer(sub(".*(-|, )", "", x))
+
+  expect_equal(first_year(new$available_time), c(2008L, 2008L, 2020L))
+  expect_true(all(last_year(new$available_time) >= 2025))
+  expect_equal(new$available_geo, c("municipality", "municipality", "protected_area"))
+  expect_true(all(is.na(new$sidra_code)))
 })
 
 test_that("the duplicated pam/permanent_crops row stays fixed", {
