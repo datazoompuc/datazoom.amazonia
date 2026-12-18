@@ -7,11 +7,11 @@
 #' @param states A \code{string} specifying for which states to return data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). The fines are published as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) whatever \code{states} is; \code{states} chooses which states are read from it. Does not apply to the "embargoed_areas" dataset.
 #' @param language A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.
 #'
-#' @return A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), with one row per term, or per term and municipality for a polygon that reaches several. With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
+#' @return A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), with one row per term, or per term and municipality for a polygon that reaches several: each row's polygon is the piece inside its municipality, as in \code{load_deter()} and \code{load_degrad()}. With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
 #'
 #' @details \code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's open-data tables of fines, published as one zip with a CSV per state; the requested states are bound together, their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}. Until this version they were read from per-state files that IBAMA stopped updating in April 2026, and in which some penalty values of \code{"collected_fines"} came out 10 or 100 times too big.
 #'
-#' About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}, the polygons are returned as IBAMA registers them, and a small share of them is invalid for \code{sf::st_is_valid()} (\code{sf::st_make_valid()} repairs them).
+#' About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}: IBAMA's polygons, repaired and cut at the municipal boundaries in IBGE's equal-area Albers projection, where the areas are measured, and returned in SIRGAS 2000. A term without a usable polygon keeps its own geometry, or an empty one. Some of IBAMA's polygons repeat the same outline two or more times, as parts of one \\code{MULTIPOLYGON}; the repair merges the copies, so the geometry and \\code{source_area_m2} cover the area once, while \\code{embargoed_area_amount}, IBAMA's own figure, counts it once per copy (twice or more).
 #'
 #' The municipality comes from the package's municipal mesh, in three tiers recorded in \code{muni_method} (\code{metodo_municipio}): "intersection", the polygon crossed with the mesh, one row per municipality it reaches, each row with the term's whole polygon and with \code{source_area_m2}, \code{intersection_area_m2} and \code{is_sliver}; "point", for a term without a polygon, the municipality that contains its reference point; "declared", otherwise, IBAMA's own IBGE code where the mesh has it. \code{code_muni_source} (\code{cod_municipio_fonte}) is IBAMA's code, and \code{muni_divergent} (\code{divergencia_municipio}) flags a placed municipality that differs from it. A term none of the tiers places (a code IBGE does not have, such as a "provisional municipality", and no polygon or point) keeps \code{NA} municipality fields. Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
 #'
@@ -567,7 +567,8 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
 
   ## Municipality: the polygon crossed with the municipal mesh, else the reference point, else
   ## IBAMA's declared code (ibama_embargo_municipalities()). A polygon that reaches several
-  ## municipalities is one row per term and municipality, each with the term's whole polygon.
+  ## municipalities is one row per term and municipality, each with the piece inside it, as
+  ## DETER and DEGRAD return them (cut in IBGE's Albers projection, returned in SIRGAS 2000).
 
   code_declared <- suppressWarnings(as.numeric(dat$cod_municipio))
   pairs <- ibama_embargo_municipalities(
@@ -578,8 +579,9 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
   )
 
   # IBAMA's own municipality fields give way to the mesh's; its code is kept as code_muni_fonte
+  geometry <- pairs$geometry
+  pairs <- pairs$pairs
   dat <- dat[pairs$row, setdiff(names(dat), c("municipio", "cod_municipio", "uf")), drop = FALSE]
-  geometry <- geometry[pairs$row]
   pairs$code_muni_fonte <- code_declared[pairs$row]
   pairs$row <- NULL
   pairs$legal_amazon <- datazoom.amazonia::municipalities$legal_amazon[
@@ -616,6 +618,10 @@ ibama_embargoed_areas <- function(dat, language = "eng") {
     dplyr::rename(dplyr::any_of(c(ibama_embargo_renames[[lang]], ibama_embargo_muni_renames[[lang]]))) %>%
     dplyr::relocate(dplyr::any_of(ibama_embargo_muni_order[[lang]]))
 
+  # one geometry type when the pieces allow it (a cut can leave a POLYGON beside MULTIPOLYGONs)
+  if (all(sf::st_geometry_type(geometry) %in% c("POLYGON", "MULTIPOLYGON"))) {
+    geometry <- sf::st_cast(geometry, "MULTIPOLYGON")
+  }
   sf::st_sf(dat, geometry = geometry)
 }
 
@@ -651,17 +657,25 @@ ibama_embargo_muni_order <- list(
   )
 )
 
-# Each term's municipality, in three tiers (#388):
-#   1. "intersection": the term's polygon (repaired with sf::st_make_valid()) crossed with the
-#      municipal mesh by municipal_overlay() -- one row per municipality it reaches, with
-#      source_area_m2, intersection_area_m2 and is_sliver; a valid polygon outside the mesh
-#      falls back to the declared code;
+# Each term's municipality, in three tiers (#388; see the wiki's Spatial-Overlay page):
+#   1. "intersection": the term's polygon cut at the municipal mesh's boundaries by
+#      municipal_overlay() -- one row per municipality it reaches, with source_area_m2,
+#      intersection_area_m2 and is_sliver; a polygon outside the mesh falls back to the
+#      declared code (the wiki's IBAMA exception to its rules 4 and 5);
 #   2. "point": for a term without a usable polygon, its reference point (lon, lat) inside a
 #      municipality of the mesh;
 #   3. "declared": IBAMA's COD_MUNICIPIO, where it is a code the mesh has.
-# Returns a data.frame with `row` (the term's position, repeated for each of its municipalities,
-# in the terms' order), the mesh's municipality fields, muni_method, source_area_m2,
-# intersection_area_m2 and is_sliver. A term none of the tiers places is one row of NAs.
+# Polygons are projected first and only then repaired, as municipal_overlay() itself does (the
+# wiki's step 4); see ibama_embargo_prepare(). A polygon that is still invalid or empty after
+# repair goes to tiers 2 and 3.
+#
+# Returns list(pairs, geometry). `pairs` is a data.frame with `row` (the term's position,
+# repeated for each of its municipalities, in the terms' order), the mesh's municipality fields,
+# muni_method, source_area_m2, intersection_area_m2 and is_sliver; a term none of the tiers places
+# is one row of NAs. `geometry` (an sfc in SIRGAS 2000, EPSG:4674, parallel to `pairs`) is what
+# DETER and DEGRAD return too: the piece of the polygon inside the row's municipality, the whole
+# polygon when it reaches none, and the term's own geometry for a row placed by point or
+# declared code (empty when IBAMA gives none).
 ibama_embargo_municipalities <- function(geometry, lon, lat, code_declared) {
   munic <- external_download(source = "internal", dataset = "geo_municipalities")
   muni_cols <- municipal_overlay_columns()
@@ -685,36 +699,26 @@ ibama_embargo_municipalities <- function(geometry, lon, lat, code_declared) {
     out
   }
 
-  # 1. polygons: repaired and checked in one call each over the whole column (a call per
-  # polygon took most of the load's time on IBAMA's ~60,000); per polygon only if the
-  # vectorized repair stops, so that one bad polygon does not stop the load
+  # 1. polygons
   usable <- rep(FALSE, n)
   candidates <- which(!sf::st_is_empty(geometry) & sf::st_geometry_type(geometry) %in% c("POLYGON", "MULTIPOLYGON"))
-  repaired <- NULL
+  prepared <- NULL
   if (length(candidates)) {
-    repaired <- tryCatch(sf::st_make_valid(geometry[candidates]), error = function(e) NULL)
-    if (is.null(repaired)) {
-      one <- lapply(candidates, function(i) tryCatch(sf::st_make_valid(geometry[i])[[1]], error = function(e) NULL))
-      failed <- vapply(one, is.null, logical(1))
-      one[failed] <- list(sf::st_multipolygon())
-      repaired <- sf::st_sfc(one, crs = sf::st_crs(geometry))
-    }
-    ok <- !sf::st_is_empty(repaired) & sf::st_is_valid(repaired)
-    ok[is.na(ok)] <- FALSE
-    usable[candidates[ok]] <- TRUE
-    repaired <- repaired[ok]
+    prepared <- ibama_embargo_prepare(geometry, candidates)
+    usable[prepared$row] <- TRUE
   }
 
   pieces <- list()
+  shapes <- list()
   if (any(usable)) {
-    polygons <- sf::st_sf(row = which(usable), geometry = repaired)
-    over <- as.data.frame(sf::st_drop_geometry(municipal_overlay(polygons, munic, id_column = "row")))
+    over <- municipal_overlay(prepared, munic, id_column = "row", prepared = TRUE)
     out <- blank(over$row)
     for (col in c(muni_cols, "source_area_m2", "intersection_area_m2", "is_sliver")) out[[col]] <- over[[col]]
     out$muni_method <- ifelse(is.na(out$code_muni), NA_character_, "intersection")
     outside <- is.na(out$code_muni)
     if (any(outside)) out <- declare(out, outside)
     pieces[[1]] <- out
+    shapes[[1]] <- sf::st_geometry(over)
   }
 
   # 2. points, 3. the declared code
@@ -739,10 +743,47 @@ ibama_embargo_municipalities <- function(geometry, lon, lat, code_declared) {
     left <- is.na(out$code_muni)
     if (any(left)) out <- declare(out, left)
     pieces[[length(pieces) + 1]] <- out
+    shapes[[length(shapes) + 1]] <- geometry[rest]
   }
 
   out <- do.call(rbind, pieces)
-  out <- out[order(out$row), , drop = FALSE]
+  shape <- do.call(c, shapes)
+  order_rows <- order(out$row)
+  out <- out[order_rows, , drop = FALSE]
   rownames(out) <- NULL
-  out[, c("row", muni_cols, "muni_method", "source_area_m2", "intersection_area_m2", "is_sliver")]
+  list(
+    pairs = out[, c("row", muni_cols, "muni_method", "source_area_m2", "intersection_area_m2", "is_sliver")],
+    geometry = shape[order_rows]
+  )
+}
+
+# The terms' polygons at `rows`, as municipal_overlay_prepare() would leave them (Z/M dropped,
+# projected to municipal_overlay_crs(), then repaired), keeping only the ones that come out valid
+# and not empty, with their position in `row`. Not municipal_overlay_prepare() itself: some of
+# IBAMA's polygons make GEOS stop instead of returning invalid (a ring whose last point is not its
+# first: "Points of LinearRing do not form a closed linestring", in the file of 2026-12-18), and
+# one such polygon would stop the repair of all of them. So validity is checked first, an error
+# counting as invalid, and only the invalid ones are repaired: in one call, or one at a time if
+# that call stops too (a polygon GEOS cannot repair is left out, and its term goes to the point).
+ibama_embargo_prepare <- function(geometry, rows) {
+  x <- sf::st_sf(row = rows, geometry = geometry[rows])
+  x <- sf::st_zm(x, drop = TRUE, what = "ZM")
+  x <- sf::st_transform(x, municipal_overlay_crs())
+  g <- sf::st_geometry(x)
+  fix <- which(!sf::st_is_valid(g, NA_on_exception = TRUE) %in% TRUE)
+  if (length(fix)) {
+    repaired <- tryCatch(sf::st_make_valid(g[fix]), error = function(e) NULL)
+    if (is.null(repaired)) {
+      one <- lapply(fix, function(i) tryCatch(sf::st_make_valid(g[i])[[1]], error = function(e) sf::st_polygon()))
+      repaired <- sf::st_sfc(one, crs = sf::st_crs(g))
+    }
+    g[fix] <- repaired
+    sf::st_geometry(x) <- g
+  }
+  # only the repaired ones need checking again (the check is most of this function's time)
+  ok <- rep(TRUE, nrow(x))
+  if (length(fix)) {
+    ok[fix] <- !sf::st_is_empty(g[fix]) & sf::st_is_valid(g[fix], NA_on_exception = TRUE) %in% TRUE
+  }
+  x[ok, ]
 }

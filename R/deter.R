@@ -38,8 +38,8 @@
 #' where it differs from the municipality found with the package's mesh. The
 #' other two products declare no municipality, so both columns are missing.
 #'
-#' Treated geometries are returned in the equal-area projection; raw output
-#' is returned as published.
+#' Treated geometries are cut in the equal-area projection and returned in
+#' SIRGAS 2000 (EPSG:4674); raw output is returned as published.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###

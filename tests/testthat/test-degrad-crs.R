@@ -88,8 +88,8 @@ test_that("load_degrad() accepts years whose raw files carry different CRSs", {
   expect_true(all(sf::st_is_valid(dat)))
   expect_false(any(sf::st_is_empty(dat)))
 
-  # the output CRS is still the equal-area projection operation_crs defines
-  expect_match(sf::st_crs(dat)$proj4string, "+proj=aea", fixed = TRUE)
+  # cut and measured in the equal-area projection, returned in SIRGAS 2000 (the municipal mesh's CRS)
+  expect_equal(sf::st_crs(dat)$epsg, 4674)
   expect_s3_class(dat$area, "units")
 })
 
