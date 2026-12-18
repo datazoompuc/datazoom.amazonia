@@ -141,5 +141,7 @@ FRAGILITY_SOURCES <- list(
   list(changed_prefix = "degrad", r_path = file.path("R", "degrad.R"), label = "R/degrad.R", treat_fn = "load_degrad()"),
   list(changed_prefix = "sigmine", r_path = file.path("R", "sigmine.R"), label = "R/sigmine.R", treat_fn = "load_sigmine()"),
   list(changed_prefix = "iema", r_path = file.path("R", "iema.R"), label = "R/iema.R", treat_fn = "load_iema()"),
-  list(changed_prefix = "iema", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "perform_download()")
+  list(changed_prefix = "iema", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "perform_download()"),
+  list(changed_prefix = "censoagro", r_path = file.path("R", "censoagro.R"), label = "R/censoagro.R", treat_fn = "load_censoagro()"),
+  list(changed_prefix = "censoagro", r_path = file.path("R", "download.R"), label = "R/download.R", treat_fn = "sidra_download()")
 )

@@ -245,9 +245,14 @@ sidra_api_parse_coverage <- function(text, classified) {
 #   allow_no_classification  a table with no classification is fine (PPM's 94 and
 #                         95): the coverage query then has no /c<n>/all part
 #
-# A table with more than one classification is always a problem: the coverage
-# query handles one path.
-sidra_api_check_table <- function(table, preferred_variables, fall_back_to_first = FALSE, allow_no_classification = FALSE) {
+#   classific, category   optional explicit classification ("c12443") and
+#                         category ("110056") for a table with more than one
+#                         classification (e.g. Censo Agro table 6907). When
+#                         omitted (or "all"), a table with more than one
+#                         classification is still refused as before.
+sidra_api_check_table <- function(table, preferred_variables, fall_back_to_first = FALSE,
+                                  allow_no_classification = FALSE,
+                                  classific = NULL, category = NULL) {
   meta_got <- sidra_api_fetch(sprintf(SIDRA_API_METADATA_URL, table))
   if (length(meta_got$problem) > 0) {
     return(list(problem = meta_got$problem))
@@ -257,7 +262,12 @@ sidra_api_check_table <- function(table, preferred_variables, fall_back_to_first
     return(list(problem = sprintf("metadata of table %s: %s", table, meta$problem)))
   }
   n_classifications <- length(meta$classifications)
-  if (n_classifications > 1) {
+  has_explicit_slice <- !is.null(classific) && !is.na(classific) && nzchar(classific) &&
+    !identical(classific, "all") &&
+    !is.null(category) && !is.na(category) && nzchar(category) &&
+    !identical(category, "all")
+
+  if (n_classifications > 1 && !has_explicit_slice) {
     return(list(problem = sprintf(
       "table %s has %d classifications (%s); the coverage query here handles at most one",
       table, n_classifications, paste0("c", names(meta$classifications), collapse = ", ")
@@ -280,11 +290,32 @@ sidra_api_check_table <- function(table, preferred_variables, fall_back_to_first
     variable <- meta$variables[1]
   }
 
-  classified <- n_classifications == 1
-  cov_url <- if (classified) {
-    sprintf(SIDRA_API_COVERAGE_URL_CLASSIFIED, table, variable, names(meta$classifications))
+  if (n_classifications > 1) {
+    cl_id <- sub("^c", "", classific)
+    if (!(cl_id %in% names(meta$classifications))) {
+      return(list(problem = sprintf(
+        "table %s has no classification %s (declared: %s)",
+        table, classific, paste0("c", names(meta$classifications), collapse = ", ")
+      )))
+    }
+    if (!(category %in% meta$classifications[[cl_id]])) {
+      return(list(problem = sprintf(
+        "table %s classification %s has no category %s",
+        table, classific, category
+      )))
+    }
+    classified <- TRUE
+    cov_url <- sprintf(
+      "https://apisidra.ibge.gov.br/values/t/%s/n1/all/v/%s/p/all/c%s/%s",
+      table, variable, cl_id, category
+    )
   } else {
-    sprintf(SIDRA_API_COVERAGE_URL_PLAIN, table, variable)
+    classified <- n_classifications == 1
+    cov_url <- if (classified) {
+      sprintf(SIDRA_API_COVERAGE_URL_CLASSIFIED, table, variable, names(meta$classifications))
+    } else {
+      sprintf(SIDRA_API_COVERAGE_URL_PLAIN, table, variable)
+    }
   }
   cov_got <- sidra_api_fetch(cov_url)
   if (length(cov_got$problem) > 0) {

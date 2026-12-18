@@ -35,7 +35,8 @@ sidra_download <- function(sidra_code = NULL, year, geo_level = "municipality",
   # below). PAM spells the classification out in the manifest ("5457/c782/all")
   # for that reason, and so do PPM, PEVS and PIB municipal now (a table with no
   # classification -- PPM's 94 and 95, pibmunic's 5938, population's 6579, 793 and
-  # 4714 -- sends none, see sidra_get_table()); censoagro still passes "all". On
+  # 4714, censoagro's 265 -- sends none, see sidra_get_table()); censoagro now
+  # spells out its classifications in the manifest too (via sidra_code_parts()). On
   # 2026-10-21 ppm, pevs, pibmunic, censoagro and population all failed this way,
   # from the machine PAM was investigated on. cempre was wrongly listed among them
   # at the time: load_cempre() has always named its classification and category
@@ -342,10 +343,11 @@ sidra_get_table <- function(x, geo, period, geo.filter = NULL, classific = "all"
 # table 74, classification "c80", category list("all"); a bare "94" (a table
 # with no classification) -> classific and category NULL. The grammar is also
 # read by the actions/ resolvers (resolve_pam.R's pam_parse_code(), resolve_ppm.R's
-# ppm_parse_code(), resolve_pibmunic.R's pibmunic_parse_code()): those scripts never
-# load the package, so each keeps its own parser, and each resolver's test
-# (test-pam-resolver.R, test-ppm-resolver.R, test-pibmunic-resolver.R) fails if its
-# parser disagrees with this one.
+# ppm_parse_code(), resolve_pibmunic.R's pibmunic_parse_code(), resolve_censoagro.R's
+# censoagro_parse_code()): those scripts never load the package, so each keeps its
+# own parser, and each resolver's test (test-pam-resolver.R, test-ppm-resolver.R,
+# test-pibmunic-resolver.R, test-censoagro-resolver.R) fails if its parser disagrees
+# with this one.
 sidra_code_parts <- function(code) {
   parts <- strsplit(code, "/", fixed = TRUE)[[1]]
   classified <- length(parts) > 1
