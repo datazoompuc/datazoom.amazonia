@@ -42,7 +42,8 @@ source(file.path(actions_dir, "scripts", "fragility_notes.R"), local = TRUE)
 tagged_sources <- list(
   list(r_path = file.path(pkg_root, "R", "mapbiomas.R"), label = "R/mapbiomas.R", min_tags = 8),
   list(r_path = file.path(pkg_root, "R", "epe.R"), label = "R/epe.R", min_tags = 3),
-  list(r_path = file.path(pkg_root, "R", "prodes.R"), label = "R/prodes.R", min_tags = 4),
+  # Passagem Franca hardcoded filter replaced by Legal Amazon pre-filtering
+  list(r_path = file.path(pkg_root, "R", "prodes.R"), label = "R/prodes.R", min_tags = 3),
   list(r_path = file.path(pkg_root, "R", "baci.R"), label = "R/baci.R", min_tags = 3),
   # Added 2026-10-21 alongside PAM's two FRAGILITY_SOURCES rows: pam.R has 3
   # (the hardcoded SIDRA table ids, the label-derived column renames, the six
@@ -84,14 +85,13 @@ tagged_sources <- list(
   # copies of IBGE's classifications), the latter wired into PPM's
   # FRAGILITY_SOURCES rows.
   list(r_path = file.path(pkg_root, "R", "dictionary.R"), label = "R/dictionary.R", min_tags = 2),
-  # Added 2026-10-19 alongside TerraClimate's two FRAGILITY_SOURCES rows (its
-  # treatment code spans two files): climate.R has 3 (the hard-coded bounding
-  # boxes, the whole-calendar-year time window, the layer naming the pivot
+  # climate.R has 2 (the whole-calendar-year time window and the layer naming
+  # the pivot relies on; hard-coded bounding boxes were replaced by sf::st_bbox(map)).
   # relies on) and download.R has 1 (the file-name pattern with its embedded
   # start year). R/download.R is shared by every source: its tags reach a PR
   # body only through a FRAGILITY_SOURCES row pointing at it, and today those
   # are TerraClimate's and PAM's (2 tags as of 2026-10-21).
-  list(r_path = file.path(pkg_root, "R", "climate.R"), label = "R/climate.R", min_tags = 3),
+  list(r_path = file.path(pkg_root, "R", "climate.R"), label = "R/climate.R", min_tags = 2),
   list(r_path = file.path(pkg_root, "R", "download.R"), label = "R/download.R", min_tags = 2),
   # Added 2026-10-21 for the certificate fallback (R/balanca_tls.R): 2 tags, the
   # host name its pattern accepts and the hard-coded copy of the certificates it

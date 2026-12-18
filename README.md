@@ -145,6 +145,7 @@ remotes::install_github("datazoompuc/datazoom.amazonia")
 |----|----|
 | **[Legal Amazon Municipalities](#legal-amazon-municipalities)** | *Dataset with Brazilian cities and whether they belong to the Legal Amazon* |
 | **[The ‘googledrive’ package](#googledrive)** | *Troubleshooting and information for downloads from Google Drive* |
+| **[Spatial Overlay Methodology](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)** | *How the package relates vector and raster spatial sources to Brazilian municipalities* |
 
 </table>
 
@@ -463,7 +464,14 @@ residual <- load_prodes(
 - **Simplified for analysis**: Loses spatial detail but much smaller
   files
 - **Aggregation**: Total deforested area per municipality per year
+  (August of previous year to July of indicated year; mapped increments
+  differ from INPE’s cloud-adjusted official rate)
 - **Ideal for**: Time series, trend analysis, comparative studies
+- **Methodology**: Uses `raster_municipal_extract()`
+  (`terra::extract(..., weights = TRUE)`) over Legal Amazon
+  municipalities; see the [Spatial Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+  for details.
 
 ### Data Quality and Accuracy
 
@@ -631,26 +639,54 @@ yourself before stacking datasets from different products.
 
 ## Important Data Characteristics
 
-### Raw Data Structure
+### Municipality of each alert
 
-The raw DETER data from INPE reports one alert/detection per row, with
-each row typically associated with a single municipality in the raw
-data. However, **many alerts actually overlap multiple municipalities**
-(typically 2-4 municipalities) that are not all shown in the original
-records.
+Every treated dataset has **one row per alert and municipality**. All
+four products are cut at the boundaries of the package’s municipal mesh,
+so they share one geography. The area columns are in square metres,
+measured on the geometry in IBGE’s equal-area Albers projection:
 
-### Data Processing
+- `intersection_area_m2`: the area of the alert inside that
+  municipality. `area` is the same value as a `units` object.
+- `source_area_m2`: the area of the source polygon. It repeats in every
+  municipality the polygon reaches, so it is **not additive across
+  municipalities**.
+- `is_sliver`: `TRUE` for a piece under 1,000 m² or under 0.1% of the
+  source polygon. Such a piece usually comes from a polygon edge that
+  runs along a municipal boundary without matching it exactly. Keep it
+  when adding up area; leave it out when counting alerts per
+  municipality.
 
-This package provides an important enhancement: **spatial intersection
-with IBGE municipality geometries** (2019 version) to identify ALL
-municipalities that each DETER alert overlaps with. This creates a more
-complete and accurate geographic picture than the original raw data.
+`alert_id` is the source’s own identifier, so it survives a new
+download: the UUID for `deter_pantanal` and `deter_non_forest`, and the
+FID for `deter_amz` and `deter_cerrado`, which have no UUID. The FID
+looks like `10000_hist` or `9_curr`; it may change when INPE moves an
+alert from its current to its historical database. An alert that crosses
+a municipal boundary becomes one row per municipality: count alerts with
+`alert_id`, not rows. An alert that reaches no municipality is kept
+once, with municipality fields and `intersection_area_m2` missing.
 
-**Important note on CRS metadata**: `load_deter()` reprojects internally
-to IBGE’s official equal-area projection for area calculations (Albers,
-SIRGAS 2000/GRS80, central meridian -54) before computing `area` and
-overlaying municipality boundaries – not UTM zones (see “Important
-Considerations” below for the exact parameters).
+The products differ in what they publish:
+
+| Dataset | Source polygon | Municipality declared by the source |
+|----|----|----|
+| `deter_amz`, `deter_cerrado` | A part of an alert: INPE publishes each alert already cut by its own municipal boundaries, and nothing links the parts of one alert | Yes, kept as `code_muni_source`; `muni_divergent` is `TRUE` where it differs from the mesh |
+| `deter_pantanal`, `deter_non_forest` | The whole alert (`source_area_m2` equals the source’s `AREA_KM`) | No: `code_muni_source` and `muni_divergent` are missing |
+
+INPE’s municipal boundaries are not exactly the package’s, which is why
+the declared municipality is kept apart and never replaces the one found
+with the mesh.
+
+The package’s municipal mesh is IBGE’s 2020 mesh (from `geobr`),
+simplified so that neighbouring municipalities keep sharing one boundary
+line and do not overlap.
+
+**Important note on CRS metadata**: `load_deter()` projects alerts to
+IBGE’s equal-area Albers projection before cutting at municipality
+boundaries and measuring areas. For full details on the spatial overlay
+methodology, municipal mesh, projection, sliver flags, and area columns,
+see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -672,16 +708,13 @@ dataset = "deter_non_forest"  # Non-forest areas of the Legal Amazon
 Controls whether to download the original data or the processed/enhanced
 version.
 
-- `TRUE`: Returns raw INPE data with limited municipality information
-- `FALSE`: Returns treated data with spatial intersection to identify
-  all affected municipalities, standardized English variable names
+- `TRUE`: Returns the INPE data as published
+- `FALSE`: Returns treated data: one row per alert and municipality,
+  standardized area columns and variable names
 
 ``` r
 raw_data = FALSE  # logical
 ```
-
-**Recommendation**: Use `raw_data = FALSE` to get the enhanced
-municipality identification from spatial intersection.
 
 ### 3. **language**
 
@@ -730,25 +763,17 @@ deter_non_forest <- load_deter(
 
 ## Data Notes
 
-### Raw Data Limitations
-
-- **Original INPE data**: Shows one alert per municipality, even when
-  alerts overlap multiple municipalities
-- **Enhanced version**: Spatial intersection with IBGE 2019 municipality
-  boundaries identifies all affected municipalities
-- **Advantage of treated data**: More complete geographic picture of
-  deforestation extent
-
 ### Data Structure
 
 Each alert/row typically contains: - **Spatial geometry**: Polygon
 coordinates (SF object) - **Detection date**: When the alert was
 issued - **Alert type**: Deforestation, forest degradation, or other
 disturbance (the label vocabulary differs between products, see above) -
-**Area**: Size of detected change in square metres (a `units` object,
-`[m^2]`) - **Municipality**: Geographic unit identification - **State**:
-Brazilian state - **Metadata**: Satellite source, confidence level
-(varies by product)
+**Area**: `intersection_area_m2` and `source_area_m2`, in square metres
+(see “Municipality of each alert”); `area` repeats
+`intersection_area_m2` as a `units` object, `[m^2]` - **Municipality**:
+Geographic unit identification - **State**: Brazilian state -
+**Metadata**: Satellite source, confidence level (varies by product)
 
 ### Important Considerations
 
@@ -758,14 +783,12 @@ Brazilian state - **Metadata**: Satellite source, confidence level
     continuously updated
 3.  **Minimum detection size**: Varies by sensor; typically 25 hectares
     for Amazon, larger for Cerrado
-4.  **CRS metadata**: `load_deter()` reprojects internally to IBGE’s
-    official equal-area projection for area calculations (Albers, SIRGAS
-    2000/GRS80, central meridian -54, latitude of origin -12, standard
-    parallels -2 and -22, false easting/northing 5,000,000/10,000,000)
-    before computing `area` and overlaying municipality boundaries – not
-    UTM zones.
-5.  **Overlapping municipalities**: Enhanced version accounts for alerts
-    crossing municipality boundaries
+4.  **CRS metadata**: Treated output geometry remains in IBGE’s
+    equal-area Albers projection; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for parameters and methodology.
+5.  **Alerts crossing municipality boundaries**: one row per
+    municipality reached; `source_area_m2` is never divided between them
 6.  **False positives possible**: Satellite detection can occasionally
     misclassify cloud shadows or other features as forest loss
 
@@ -832,14 +855,35 @@ systems. Key points:
 ### Spatial Integration
 
 This package enhances the raw DEGRAD data by: - Intersecting DEGRAD
-spatial polygons with IBGE municipality boundaries (2019 version) -
-Providing municipality identification for each degradation event -
-Converting to Simple Features (SF) objects for spatial analysis
+spatial polygons with the package’s Legal Amazon municipal boundaries -
+Providing one row for each source polygon and municipality pair with
+positive-area overlap - Returning both the complete polygon area and the
+area of its piece inside each municipality - Keeping unmatched source
+polygons with missing municipality codes
 
-**Note on CRS**: `load_degrad()` reprojects internally to IBGE’s
-official equal-area projection for area calculations (Albers, SIRGAS
-2000/GRS80, central meridian -54) before computing `area` and overlaying
-municipality boundaries – not UTM zones.
+The package’s municipal mesh is IBGE’s 2020 mesh (from `geobr`),
+simplified so that neighbouring municipalities keep sharing one boundary
+line and do not overlap.
+
+**Area fields**: `source_area_m2` is measured on the complete source
+polygon before the municipal cut. It is repeated for every municipality
+reached, so values across municipal rows are **not additive**.
+`intersection_area_m2` measures the part inside that municipality. The
+existing `area` field remains an alias for `intersection_area_m2`.
+
+The source shapefiles do not provide a stable polygon identifier.
+`source_feature_id` is generated from the edition year and row position
+and is dependable only for the same source-file version and row order. A
+polygon and a municipality make exactly one row: when the cut leaves
+several separate parts inside a municipality, they stay together as one
+multi-part geometry.
+
+**Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000
+and projects to IBGE’s equal-area Albers projection before intersecting
+with municipalities and measuring areas in square metres. For full
+details on the spatial overlay methodology, municipal mesh, and sliver
+flags, see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -853,8 +897,9 @@ Detailed monitoring of forest degradation across the Legal Amazon.
 - **Time period**: 2007 onwards (but events within editions may vary)
 - **Spatial unit**: Polygons/spatial geometries with municipality
   identification
-- **Variables**: Event date/year, degradation type/cause, area,
-  municipality, state, edition
+- **Variables**: Edition year, degradation class, source feature
+  identifier, complete source area, municipal intersection area,
+  municipality and state codes
 - **Data format**: Simple Features (SF) spatial objects with geographic
   boundaries
 - **Use cases**:
@@ -929,7 +974,12 @@ The returned data is a Simple Features (SF) spatial object with:
 - **year**: Year when degradation was detected/event occurred
 - **degradation_type**: Type of degradation (logging, fire, agriculture,
   etc.)
-- **area_hectares**: Size of degradation event
+- **source_area_m2**: Area of the complete source polygon, repeated
+  across municipalities and not additive
+- **intersection_area_m2**: Geometric area of the polygon piece inside
+  the municipality; `area` retains this meaning
+- **source_feature_id**: Generated grouping key for one source row
+  within a specific edition file; not a permanent identifier
 - **municipality**: Name of affected municipality
 - **state**: Brazilian state
 - **edition**: Which DEGRAD edition this event appears in
@@ -976,10 +1026,10 @@ degradation causes
     single location point
 2.  **Municipality intersection**: Treated data identifies all
     municipalities polygon overlaps
-3.  **CRS handling**: `load_degrad()` reprojects internally to IBGE’s
-    official equal-area Albers projection before computing area and
-    overlaying municipality boundaries (see the CRS note above) – not
-    something the user needs to check manually
+3.  **CRS handling**: `load_degrad()` handles datum harmonization and
+    Albers reprojection internally; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for details.
 4.  **Geometry validity**: Some polygons may have validity issues; use
     `st_is_valid()` to check
 
@@ -1197,6 +1247,12 @@ different stages of environmental enforcement:
     - Productively assets frozen due to illegal activities (typically
       deforestation)
     - Includes area size, location, and embargo date
+    - Reads IBAMA’s open-data CSV (`termo_de_embargo.csv`) and matches
+      municipalities in 3 tiers (`municipal_overlay()` -\>
+      point-in-polygon -\> `COD_MUNICIPIO`), recording `muni_method`
+      (`metodo_municipio`), `code_muni_source`, and `muni_divergent`.
+      For details, see the [Spatial Overlay
+      wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
     - Returned as an `sf` object: the embargoed polygons are in the
       `geometry` column (SIRGAS 2000). About half of the terms have no
       polygon in IBAMA’s data; they are kept with an empty geometry, and
@@ -1580,6 +1636,13 @@ TerraClimate provides 13 main climate and water balance variables:
 
 - **Resolution**: Approximately 4 km (0.04° at equator)
 - **Coverage**: Global; subset available for Brazil and Legal Amazon
+  (bounding box derived from the municipal mesh)
+- **Municipal aggregation**: Uses
+  `raster_municipal_extract(..., fun = "mean", weights = TRUE)` to
+  return a municipality × month `tibble` (`raw_data = TRUE` returns
+  cell-level `cell_id` and `cell_share`). For details, see the [Spatial
+  Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 - **Coordinates**: WGS84 latitude/longitude
 
 ### Temporal Resolution
@@ -4501,9 +4564,10 @@ Geographic level of the treated data (ignored when `raw_data = TRUE`).
 - `"state"` (default): One row per polygon, as an `sf` object. There is
   no aggregation and no spatial join; the state is the one reported at
   the source (not available for `sigmine_inactive`).
-- `"municipality"`: Each process is assigned to one municipality, and
-  the result is a table with one row per process and no geometry. See
-  “How municipality-level data is built”.
+- `"municipality"`: Each process is intersected with the package’s
+  municipal mesh, returning a table with one row per
+  process-municipality pair and no geometry. See “How municipality-level
+  data is built”.
 
 ``` r
 geo_level = "state"  # character string
@@ -4543,22 +4607,29 @@ from the source is in parentheses):
 | `process_description` (`ds_processo`) | Process description field from the ANM file |
 | `geometry` | Polygon (only at `geo_level = "state"`) |
 
+At the municipality level, `area_m2` is the sum of the source area
+values for all polygons of that process. The result also includes
+`intersection_area_m2`, the unique area of the process geometry inside
+each municipality, and `source_polygon_count`, the number of source
+polygons represented by the process row. In Portuguese these added
+fields are `area_intersecao_m2` and `numero_poligonais_origem`.
+
 At `geo_level = "municipality"` there is no `geometry`, and the table
 adds the municipality, state, and region codes and names
 (`municipality_code`, `municipality`, `state_code`, `state`,
 `state_name`, `region_code`, `region_name`). Here `state` comes from the
-matched municipality.
+matched municipality. The table has one row per process-municipality
+pair.
 
 A process can appear in more than one polygon in the ANM file (in the
 October 2026 data, 4,028 of the 261,025 active processes, 1.5%, and
 7,447 of the 652,652 inactive ones, 1.1%). At `geo_level = "state"` each
-polygon is a row. At `geo_level = "municipality"` the function assigns
-each polygon to the municipality that contains its centroid and keeps
-only the first polygon of each process, so `area_m2` is the area of that
-polygon, not of the whole process: for the active data the total area is
-understated by about 1.2%. Processes whose centroid falls outside every
-municipality keep missing municipality fields (2,691 of the 261,025
-active processes, about 1%).
+polygon is a row. At `geo_level = "municipality"`, the source area
+values across all polygons of a process are summed into `area_m2` and
+repeated for each municipality reached. `intersection_area_m2` is a
+separate geometric measure: the unique part of the process footprint
+inside that municipality. Processes without a positive-area intersection
+are retained with missing municipality fields.
 
 Treated `sigmine_inactive`: `process`, `number`, `year`, `area_m2`,
 `id`, `process_description` and `geometry`.
@@ -4594,7 +4665,7 @@ mining_eng <- load_sigmine(
 ### Example 3: Active mining data by municipality
 
 ``` r
-# one row per process, assigned to the municipality of its centroid
+# one row per process-municipality pair reached by the polygon intersection
 mining_munic <- load_sigmine(
   dataset = "sigmine_active",
   raw_data = FALSE,
@@ -4662,49 +4733,17 @@ values available.
 ### How municipality-level data is built
 
 SIGMINE is published by the ANM as polygons (some processes have more
-than one polygon), not as municipality totals. To return
-`geo_level = "municipality"`, each process is assigned to a single
-municipality in these steps:
+than one polygon). For `geo_level = "municipality"`, polygons of the
+same process are unioned and crossed against the package’s municipal
+mesh, returning **one row per process–municipality pair** (with
+`source_area_m2`, `intersection_area_m2`, and `is_sliver`). `area_m2`
+sums the ANM source area across the process’s polygons and repeats that
+full value on every row (**not additive across municipalities**).
 
-1.  The polygons are made valid and their Z/M dimensions are dropped.
-2.  Both the mining polygons and the municipal boundaries (the package’s
-    internal `geo_municipalities` layer) are projected to an equal-area
-    Albers conic projection (SIRGAS 2000 / Brazil Albers,
-    [EPSG:10857](https://epsg.io/10857)): standard parallels 2°S and
-    22°S, central meridian 54°W, latitude of origin 12°S, false easting
-    5,000,000 m, false northing 10,000,000 m, GRS80 ellipsoid. Centroids
-    are computed in meters, because centroids computed on
-    longitude/latitude are distorted.
-3.  The centroid of each polygon is computed.
-4.  Each centroid is matched to the municipality that contains it. Then
-    only one row is kept for each `processo`: the first polygon found in
-    the ANM file.
-
-The projection follows IBGE’s recommendation for area calculations
-(equal-area Albers projection, standard parallels 2°S and 22°S, origin
-at 12°S and 54°W), described in the [BC250 technical
-documentation](https://geoftp.ibge.gov.br/cartas_e_mapas/bases_cartograficas_continuas/bc250/versao2023/informacoes_tecnicas/documentacao_tecnica__bc250_2023.pdf)
-(section “Cálculo de áreas e extensões”). The false easting and northing
-(5,000,000 m and 10,000,000 m) only shift the coordinates and do not
-affect areas or centroid positions.
-
-The result is **one municipality per process**: a mining area that
-crosses municipal borders is not split, and it is counted in the
-municipality where its centroid falls. For very irregular polygons, the
-centroid can fall outside the polygon itself, and then the process may
-be assigned to a neighboring municipality. If the centroid falls outside
-every municipal polygon, the process is kept with missing (`NA`)
-municipality, state and region fields.
-
-Two consequences to keep in mind:
-
-- For a process with several polygons, `area_m2` is the area of the
-  polygon that was kept, not the sum of all its polygons.
-- The result has no geometry, and the state column comes from the
-  matched municipality, not from the source.
-
-The same method is used for active (`sigmine_active`) and inactive
-(`sigmine_inactive`) processes.
+For full details on the spatial overlay methodology, municipal mesh,
+equal-area Albers projection, sliver flags, and area columns, see the
+[Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ### Important Limitations
 

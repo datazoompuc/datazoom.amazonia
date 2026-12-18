@@ -71,7 +71,8 @@ TerraClimate provides 13 main climate and water balance variables:
 ### Spatial Resolution
 
 - **Resolution**: Approximately 4 km (0.04° at equator)
-- **Coverage**: Global; subset available for Brazil and Legal Amazon
+- **Coverage**: Global; subset available for Brazil and Legal Amazon (bounding box derived from the municipal mesh)
+- **Municipal aggregation**: Uses `raster_municipal_extract(..., fun = "mean", weights = TRUE)` to return a municipality × month `tibble` (`raw_data = TRUE` returns cell-level `cell_id` and `cell_share`). For details, see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 - **Coordinates**: WGS84 latitude/longitude
 
 ### Temporal Resolution

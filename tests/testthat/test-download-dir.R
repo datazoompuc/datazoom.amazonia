@@ -26,28 +26,32 @@ test_that("with the cache off, a download never reads another source's extracted
   clear_download_cache()
   work <- withr::local_tempdir()
   zips <- list(
-    sigmine = make_shp_zip(work, "sigmine_layer"),
-    deter = make_shp_zip(work, "deter_layer")
+    sigmine_active = make_shp_zip(work, "sigmine_active_layer"),
+    sigmine_inactive = make_shp_zip(work, "sigmine_inactive_layer")
   )
   testthat::local_mocked_bindings(
-    perform_download = function(path, temp, download_method, source, ...) file.copy(zips[[source]], temp, overwrite = TRUE)
+    # perform_download() gets the URL, not the dataset: the two SIGMINE
+    # datasets differ by file name (BRASIL.zip, PROCESSOS_INATIVOS.zip).
+    perform_download = function(path, temp, ...) {
+      dataset <- if (grepl("INATIVOS", path, fixed = TRUE)) "sigmine_inactive" else "sigmine_active"
+      file.copy(zips[[dataset]], temp, overwrite = TRUE)
+    }
   )
 
-  # sigmine first, cached: its shapefile now sits under tempdir()/datazoom-cache/
+  # sigmine_active first, cached: its shapefile now sits under tempdir()/datazoom-cache/
   withr::with_options(list(datazoom.amazonia.cache = TRUE), {
     sig <- external_download(source = "sigmine", dataset = "sigmine_active")
   })
-  expect_equal(sig$origin, "sigmine_layer")
+  expect_equal(sig$origin, "sigmine_active_layer")
 
-  # then deter with the cache off -- a recursive search of tempdir() found
-  # sigmine's .shp first ("datazoom-cache/..." sorts before "deter_layer.shp"). (ibama's
-  # embargoed_areas was this test's second source until 2026-11-28, when it became a CSV.)
+  # then sigmine_inactive with the cache off -- a recursive search of tempdir()
+  # used to find sigmine_active's .shp first ("datazoom-cache/..." sorts before "sigmine_inactive_layer.shp")
   withr::with_options(list(datazoom.amazonia.cache = FALSE), {
-    det <- external_download(source = "deter", dataset = "deter_amz")
-    det_again <- external_download(source = "deter", dataset = "deter_amz")
+    sig_in <- external_download(source = "sigmine", dataset = "sigmine_inactive")
+    sig_in_again <- external_download(source = "sigmine", dataset = "sigmine_inactive")
   })
-  expect_equal(det$origin, "deter_layer")
-  expect_equal(det_again$origin, "deter_layer")
+  expect_equal(sig_in$origin, "sigmine_inactive_layer")
+  expect_equal(sig_in_again$origin, "sigmine_inactive_layer")
 })
 
 test_that("a download that can't be read is not cached, so the next call downloads again", {

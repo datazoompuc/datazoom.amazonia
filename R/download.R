@@ -1080,7 +1080,16 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
   } else {
     if (file_extension == ".csv") {
-      dat <- data.table::fread(temp)
+      if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+        dat <- data.table::fread(
+          temp,
+          sep = ";",
+          encoding = "UTF-8",
+          colClasses = list(character = c("COD_MUNICIPIO", "SEQ_TAD", "GEOM_AREA_EMBARGADA"))
+        )
+      } else {
+        dat <- data.table::fread(temp)
+      }
     }
     if (file_extension == ".txt") {
       dat <- readr::read_csv(temp)

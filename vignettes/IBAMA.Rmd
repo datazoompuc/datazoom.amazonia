@@ -39,6 +39,7 @@ The function provides access to three distinct datasets tracking different stage
    - Areas of land subject to federal environmental embargo
    - Productively assets frozen due to illegal activities (typically deforestation)
    - Includes area size, location, and embargo date
+   - Reads IBAMA's open-data CSV (`termo_de_embargo.csv`) and matches municipalities in 3 tiers (`municipal_overlay()` -> point-in-polygon -> `COD_MUNICIPIO`), recording `muni_method` (`metodo_municipio`), `code_muni_source`, and `muni_divergent`. For details, see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
    - Returned as an `sf` object: the embargoed polygons are in the `geometry` column (SIRGAS 2000). About half of the terms have no polygon in IBAMA's data; they are kept with an empty geometry, and `data[!sf::st_is_empty(data), ]` keeps the ones that have one
    - Useful for measuring enforcement scope and geographic patterns
 

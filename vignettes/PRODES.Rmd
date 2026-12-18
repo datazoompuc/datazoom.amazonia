@@ -281,8 +281,9 @@ residual <- load_prodes(
 ### Municipality Aggregates
 
 - **Simplified for analysis**: Loses spatial detail but much smaller files
-- **Aggregation**: Total deforested area per municipality per year
+- **Aggregation**: Total deforested area per municipality per year (August of previous year to July of indicated year; mapped increments differ from INPE's cloud-adjusted official rate)
 - **Ideal for**: Time series, trend analysis, comparative studies
+- **Methodology**: Uses `raster_municipal_extract()` (`terra::extract(..., weights = TRUE)`) over Legal Amazon municipalities; see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay) for details.
 
 ### Data Quality and Accuracy
 
