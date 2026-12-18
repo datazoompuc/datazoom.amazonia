@@ -685,19 +685,29 @@ ibama_embargo_municipalities <- function(geometry, lon, lat, code_declared) {
     out
   }
 
-  # 1. polygons
-  usable <- vapply(seq_len(n), function(i) {
-    g <- geometry[i]
-    if (sf::st_is_empty(g) || !sf::st_geometry_type(g) %in% c("POLYGON", "MULTIPOLYGON")) {
-      return(FALSE)
+  # 1. polygons: repaired and checked in one call each over the whole column (a call per
+  # polygon took most of the load's time on IBAMA's ~60,000); per polygon only if the
+  # vectorized repair stops, so that one bad polygon does not stop the load
+  usable <- rep(FALSE, n)
+  candidates <- which(!sf::st_is_empty(geometry) & sf::st_geometry_type(geometry) %in% c("POLYGON", "MULTIPOLYGON"))
+  repaired <- NULL
+  if (length(candidates)) {
+    repaired <- tryCatch(sf::st_make_valid(geometry[candidates]), error = function(e) NULL)
+    if (is.null(repaired)) {
+      one <- lapply(candidates, function(i) tryCatch(sf::st_make_valid(geometry[i])[[1]], error = function(e) NULL))
+      failed <- vapply(one, is.null, logical(1))
+      one[failed] <- list(sf::st_multipolygon())
+      repaired <- sf::st_sfc(one, crs = sf::st_crs(geometry))
     }
-    g <- tryCatch(sf::st_make_valid(g), error = function(e) NULL)
-    !is.null(g) && !sf::st_is_empty(g) && all(sf::st_is_valid(g))
-  }, logical(1))
+    ok <- !sf::st_is_empty(repaired) & sf::st_is_valid(repaired)
+    ok[is.na(ok)] <- FALSE
+    usable[candidates[ok]] <- TRUE
+    repaired <- repaired[ok]
+  }
 
   pieces <- list()
   if (any(usable)) {
-    polygons <- sf::st_sf(row = which(usable), geometry = sf::st_make_valid(geometry[usable]))
+    polygons <- sf::st_sf(row = which(usable), geometry = repaired)
     over <- as.data.frame(sf::st_drop_geometry(municipal_overlay(polygons, munic, id_column = "row")))
     out <- blank(over$row)
     for (col in c(muni_cols, "source_area_m2", "intersection_area_m2", "is_sliver")) out[[col]] <- over[[col]]
