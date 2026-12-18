@@ -54,12 +54,12 @@ remotes::install_github("datazoompuc/datazoom.amazonia")
 
 <td>
 
-|                       |                                                |
-|-----------------------|------------------------------------------------|
-| **[PRODES](#prodes)** | *Yearly deforestation*                         |
-| **[DETER](#deter)**   | *Alerts on forest cover changes*               |
-| **[DEGRAD](#degrad)** | *Forest degradation*                           |
-| **[Imazon](#imazon)** | *Monthly deforestation and degradation alerts* |
+|  |  |
+|----|----|
+| **[PRODES](#prodes)** | *Yearly deforestation* |
+| **[DETER](#deter)** | *Alerts on forest cover changes* |
+| **[DEGRAD](#degrad)** | *Forest degradation* |
+| **[Imazon](#imazon)** | *Monthly deforestation and degradation alerts; threat and pressure on protected areas* |
 
 </td>
 
@@ -1005,26 +1005,37 @@ degradation causes
 [Imazon](https://imazon.org.br/) (Instituto do Homem e Meio Ambiente da
 Amazônia - Institute of Man and Environment of the Amazon) is an
 independent Brazilian research organization that runs its own
-deforestation monitoring. Its **SAD** (*Sistema de Alerta de
-Desmatamento*, Deforestation Alert System) maps, month by month, the
-forest that was cleared or degraded in the Legal Amazon.
+deforestation monitoring. Two of its products are available here:
 
-This dataset provides:
+- **SAD** (*Sistema de Alerta de Desmatamento*, Deforestation Alert
+  System) maps, month by month, the forest that was cleared or degraded
+  in the Legal Amazon
+- **Ameaça e Pressão** (*Threat and Pressure*) ranks, every quarter, the
+  Indigenous Lands and conservation units with the most deforestation
+  around them (threat) or inside them (pressure)
 
-- **Monthly alerts by municipality**: the area, in square kilometers,
-  that SAD detected in each municipality and month
-- **Two kinds of alert**: deforestation (clear-cutting) and forest
+This function provides:
+
+- **Monthly SAD alerts by municipality**: the area, in square
+  kilometers, that SAD detected in each municipality and month
+- **Two kinds of SAD alert**: deforestation (clear-cutting) and forest
   degradation (fire and selective logging)
-- **Coverage**: municipalities of the Legal Amazon, from 2008 on
-- **IBGE municipality code**: added by the package, since Imazon
-  publishes municipalities by name and state only
+- **SAD coverage**: municipalities of the Legal Amazon, from 2008 on
+- **IBGE municipality code**: added by the package to the SAD alerts,
+  since Imazon publishes municipalities by name and state only
+- **Quarterly threat and pressure rankings of protected areas**: from
+  2020 on, by protected area and **not** by municipality (see [Threat
+  and pressure by municipality](#threat-and-pressure-by-municipality))
 
 ### Data Source
 
-The data come from the files behind Imazon’s own SAD dashboard,
-[dashboards.imazongeo.org.br/sad](https://dashboards.imazongeo.org.br/sad/).
-They are the dashboard’s data feed, not a documented API: Imazon can
-change them without notice, and the package checks them every week.
+The data come from the files behind Imazon’s own dashboards:
+[dashboards.imazongeo.org.br/sad](https://dashboards.imazongeo.org.br/sad/)
+for SAD and
+[dashboards.imazongeo.org.br/ap](https://dashboards.imazongeo.org.br/ap/)
+for Ameaça e Pressão. They are the dashboards’ data feeds, not a
+documented API: Imazon can change them without notice, and the package
+checks them every week.
 
 For more information, visit [Imazon Official
 Website](https://imazon.org.br/).
@@ -1047,6 +1058,19 @@ Website](https://imazon.org.br/).
 - **Variable**: area of forest degraded by fire or selective logging, in
   km²
 
+### **threat_pressure (Threat and pressure on protected areas)**
+
+- **Geographic unit**: protected areas (Indigenous Lands, federal and
+  state conservation units), **not municipalities**
+- **Period**: 2020 to the current year. The periods are Imazon’s and are
+  not always calendar quarters: 2020 is a single period (August 2019 to
+  July 2020), 2021 has three (February-April, August-October and
+  November-December), and from 2022 on there are four quarters a year
+  (the current year has those published so far)
+- **Variable**: the number of 10 km × 10 km cells with deforestation
+  (`cells`: a count of cells, **not** an area in km²), for the ten areas
+  with the most cells in each ranking
+
 ------------------------------------------------------------------------
 
 ## Function Parameters
@@ -1058,6 +1082,7 @@ There is no default; choose one:
 ``` r
 dataset = "sad_deforestation"  # deforestation alerts
 dataset = "sad_degradation"    # forest degradation alerts
+dataset = "threat_pressure"    # quarterly threat and pressure rankings of protected areas
 ```
 
 ### 2. **raw_data**
@@ -1065,13 +1090,17 @@ dataset = "sad_degradation"    # forest degradation alerts
 Controls whether to download the original data or the processed/cleaned
 version.
 
-- `TRUE`: Returns the rows exactly as Imazon publishes them (one per
-  month, municipality and satellite sensor; columns `ALERTA`, `MES`,
-  `ANO`, `SENSOR`, `ESTADO`, `MUNICIPIO` and `AREAKM2`), for the years
-  in `time_period`
-- `FALSE`: Returns one row per municipality and month, the sensors’
-  areas added up, with the IBGE municipality code and standardized
-  variable names
+- `TRUE`: Returns the rows exactly as Imazon publishes them, for the
+  years in `time_period`. SAD: one per month, municipality and satellite
+  sensor (columns `ALERTA`, `MES`, `ANO`, `SENSOR`, `ESTADO`,
+  `MUNICIPIO` and `AREAKM2`). Threat and pressure: one per period,
+  ranking, indicator and position (columns `ano`, `trimestre`,
+  `legenda`, `recorte`, `classe`, `posicao`, `celulas`, `nome`,
+  `modalidade`, `categoria`, `uso`, `jurisdicao` and `estado`)
+- `FALSE`: SAD: one row per municipality and month, the sensors’ areas
+  added up, with the IBGE municipality code and standardized variable
+  names. Threat and pressure: the same rows, with standardized variable
+  names and plain words for Imazon’s codes (blank fields are `NA`)
 
 ``` r
 raw_data = FALSE  # logical
@@ -1080,7 +1109,8 @@ raw_data = FALSE  # logical
 ### 3. **time_period**
 
 The years to return, in the format YYYY. Any vector of years, such as
-`2010:2012`. By default (`NULL`) every year is returned.
+`2010:2012`. By default (`NULL`) every year is returned. For
+`threat_pressure`, every period of the years asked for is returned.
 
 ``` r
 time_period = 2020:2024  # numeric
@@ -1101,6 +1131,8 @@ language = "eng"  # character string
 
 ## Variables (treated data)
 
+### SAD (`sad_deforestation`, `sad_degradation`)
+
 | `language = "eng"`  | `language = "pt"` | Description                     |
 |---------------------|-------------------|---------------------------------|
 | `year`              | `ano`             | Year                            |
@@ -1109,6 +1141,24 @@ language = "eng"  # character string
 | `municipality`      | `municipio`       | Municipality name               |
 | `state`             | `uf`              | State (two-letter abbreviation) |
 | `area`              | `area`            | Area of the alerts, in km²      |
+
+### Threat and pressure (`threat_pressure`)
+
+| `language = "eng"` | `language = "pt"` | Description |
+|----|----|----|
+| `year` | `ano` | Year |
+| `quarter` | `trimestre` | Imazon’s period number within the year (1 to 4; see Period above) |
+| `period` | `periodo` | The months the period covers, as Imazon writes them (for example “janeiro a março”) |
+| `ranking` | `ranking` | The ranking: `overall`, `indigenous_land`, `federal_conservation_unit` or `state_conservation_unit` (`geral`, `terra_indigena`, `uc_federal`, `uc_estadual`) |
+| `indicator` | `indicador` | `threat` (deforestation outside the area, within 10 km of it) or `pressure` (deforestation inside it) (`ameaca`, `pressao`) |
+| `rank` | `posicao` | Position in the ranking (1 to 10) |
+| `cells` | `celulas` | Number of 10 km cells with deforestation (a count, not km²) |
+| `protected_area` | `area_protegida` | Name of the area, as Imazon writes it (for example “TI Yanomami”) |
+| `area_type` | `tipo_area` | Type of the area: `indigenous_land`, `federal_conservation_unit` or `state_conservation_unit` (`terra_indigena`, `uc_federal`, `uc_estadual`) |
+| `category` | `categoria` | Category of the area (for example “Floresta Nacional”); `NA` when Imazon leaves it blank, and some names are cut short by Imazon |
+| `use` | `uso` | Use of the area (“Uso Sustentável”, “Proteção Integral” or “Terra Indígena”); `NA` when blank |
+| `jurisdiction` | `jurisdicao` | “Federal” or “Estadual” |
+| `states` | `estados` | The states the area is in, as Imazon writes them (for example “AM/RR”) |
 
 ------------------------------------------------------------------------
 
@@ -1125,11 +1175,23 @@ data <- load_imazon(
 
 # deforested area per year and state
 aggregate(area ~ year + state, data = data, FUN = sum)
+
+# download the quarterly threat and pressure rankings of protected areas
+rankings <- load_imazon(
+  dataset = "threat_pressure",
+  raw_data = FALSE,
+  time_period = 2025,
+  language = "eng"
+)
+
+# the ten Indigenous Lands with the most cells of deforestation within 10 km of them,
+# in 2025's first quarter
+subset(rankings, quarter == 1 & ranking == "indigenous_land" & indicator == "threat")
 ```
 
 ## Data Notes
 
-### What a row is
+### What a row is (SAD)
 
 - A municipality-month with no alert has **no row**: a missing row means
   no alert, not missing data
@@ -1138,7 +1200,55 @@ aggregate(area ~ year + state, data = data, FUN = sum)
   adds them up
 - Rows are ordered by year, month, state and municipality
 
-### IBGE municipality codes
+### What a row is (threat and pressure)
+
+- A row is one area in one ranking of one period: the period (`year`,
+  `quarter`), the ranking (`ranking`), the indicator (`indicator`) and
+  the position (`rank`) identify it
+- Imazon publishes only the **ten areas with the most cells** in each
+  ranking (fewer when a ranking has fewer areas). An area that is not in
+  a period’s ranking is **not** known to be free of deforestation: an
+  absence is not a zero
+- The `overall` ranking repeats areas that are also in the other three,
+  with the same `cells`: keep one `ranking` when you add `cells` up
+- Imazon counts each cell once, for the closest protected area. `cells`
+  is a count of 10 km × 10 km cells, not an area in km²: it cannot be
+  compared with SAD’s `area`
+- Rows are ordered by year, quarter, ranking (`overall` first),
+  indicator (`threat` first) and position
+- The area’s name is the only key Imazon publishes (there is no FUNAI or
+  CNUC code), and `states` can hold several states (“AM/PA/RR”)
+
+### Threat and pressure by municipality
+
+There is **no municipal version** of `threat_pressure`, and the function
+does not try to build one. What Imazon publishes is the ranking by
+protected area, not the cells behind it: the table of cells (which cell
+has deforestation, where, and for which area) is not public, so a count
+of cells cannot be assigned to municipalities. Sharing an area’s `cells`
+among the municipalities it overlaps, in proportion to the overlap,
+would produce numbers that are not Imazon’s and that describe no cell,
+so it is not offered.
+
+A municipal version is planned **only if it is requested** (please open
+an issue on GitHub saying what you need it for). It depends on two
+things:
+
+1.  **Imazon’s full table of cells.** Not only the top ten areas of each
+    ranking, but every cell with deforestation in each period, with its
+    position, its class (threat or pressure) and the area it was
+    assigned to. It would have to come from Imazon, with a documented
+    and stable download
+2.  **A crossing with the municipal mesh.** Each cell would be crossed
+    with the municipalities, and a cell that falls in two of them would
+    be reported in both, with its overlap area, not split. For *threat*,
+    the cells lie in the 10 km ring outside the area, so the crossing
+    would use the cells themselves, not the area’s own outline
+
+Until then, `states` is the only geographic information that comes with
+each area.
+
+### IBGE municipality codes (SAD)
 
 `municipality_code` is found by matching Imazon’s municipality name and
 state with the package’s `municipalities` table (accents, case and
@@ -1157,10 +1267,16 @@ degradation alerts’ area, when checked).
 2.  **Partial current year**: the latest months are the ones Imazon has
     published so far
 3.  **Degradation gap**: the degradation alerts have no 2025
-4.  **Unofficial interface**: the files are the dashboard’s data feed;
-    if Imazon changes it, the function may need updating
-5.  **Municipal level only**: the alert polygons themselves are not
-    available through this function
+4.  **Unofficial interface**: the files are the dashboards’ data feeds;
+    if Imazon changes them, the function may need updating
+5.  **Municipal level only (SAD)**: the alert polygons themselves are
+    not available through this function
+6.  **Top ten only (threat and pressure)**: the rankings are truncated
+    by Imazon, and are by protected area, not by municipality (see
+    above)
+7.  **Irregular periods (threat and pressure)**: 2020 is a single period
+    and 2021’s three periods are not calendar quarters; `period` says
+    which months each covers
 
 ### Replaces `imazon_shp`
 
@@ -1179,9 +1295,6 @@ Analyze relationship between employment and deforestation - **COMEX**:
 Examine trade patterns in high-deforestation vs low-deforestation areas
 
 ------------------------------------------------------------------------
-
-🔴 This function uses the `googledrive` package to download data. In
-case of authentication errors, see [googledrive](#googledrive).
 
 ## IBAMA
 
