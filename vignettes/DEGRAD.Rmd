@@ -66,7 +66,7 @@ The package's municipal mesh is IBGE's 2020 mesh (from `geobr`), simplified so t
 
 The source shapefiles do not provide a stable polygon identifier. `source_feature_id` is generated from the edition year and row position and is dependable only for the same source-file version and row order. A polygon and a municipality make exactly one row: when the cut leaves several separate parts inside a municipality, they stay together as one multi-part geometry.
 
-**Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000 (EPSG:4674), then reprojects the polygons and municipal boundaries to IBGE's Brazil-wide Albers equal-area projection (GRS80; central meridian -54; standard parallels -2/-22) before measuring area. The resulting areas are in square metres.
+**Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000 and projects to IBGE's equal-area Albers projection before intersecting with municipalities and measuring areas in square metres. For full details on the spatial overlay methodology, municipal mesh, and sliver flags, see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ***
 
@@ -194,7 +194,7 @@ Common degradation types include:
 
 1. **Polygons not points**: Each event is a geometric polygon, not a single location point
 2. **Municipality intersection**: Treated data identifies all municipalities polygon overlaps
-3. **CRS handling**: `load_degrad()` reprojects internally to IBGE's official equal-area Albers projection before computing area and overlaying municipality boundaries (see the CRS note above) -- not something the user needs to check manually
+3. **CRS handling**: `load_degrad()` handles datum harmonization and Albers reprojection internally; see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay) for details.
 4. **Geometry validity**: Some polygons may have validity issues; use `st_is_valid()` to check
 
 ### Data Limitations

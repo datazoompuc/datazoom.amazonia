@@ -96,7 +96,7 @@ raw_data = FALSE  # logical
 Geographic level of the treated data (ignored when `raw_data = TRUE`).
 
 - `"state"` (default): One row per polygon, as an `sf` object. There is no aggregation and no spatial join; the state is the one reported at the source (not available for `sigmine_inactive`).
-- `"municipality"`: Each process is assigned to one municipality, and the result is a table with one row per process and no geometry. See "How municipality-level data is built".
+- `"municipality"`: Each process is intersected with the package's municipal mesh, returning a table with one row per process-municipality pair and no geometry. See "How municipality-level data is built".
 
 ```r
 geo_level = "state"  # character string
@@ -234,56 +234,9 @@ The `mineral` column holds the substance as registered by the ANM, as free text 
 
 ### How municipality-level data is built
 
-SIGMINE is published by the ANM as polygons (some processes have more than one polygon), not as
-municipality totals. To return `geo_level = "municipality"`, the function associates a process
-with every municipality where its geometry has a positive-area intersection:
+SIGMINE is published by the ANM as polygons (some processes have more than one polygon). For `geo_level = "municipality"`, polygons of the same process are unioned and crossed against the package's municipal mesh, returning **one row per process–municipality pair** (with `source_area_m2`, `intersection_area_m2`, and `is_sliver`). `area_m2` sums the ANM source area across the process's polygons and repeats that full value on every row (**not additive across municipalities**).
 
-1. The polygons are made valid and their Z/M dimensions are dropped.
-2. Both the mining polygons and the municipal boundaries (the package's
-   internal `geo_municipalities` layer: IBGE's 2020 mesh, simplified so
-   that neighbouring municipalities share one boundary line and do not
-   overlap) are projected to an equal-area
-   Albers conic projection (SIRGAS 2000 / Brazil Albers,
-   [EPSG:10857](https://epsg.io/10857)): standard parallels 2°S and
-   22°S, central meridian 54°W, latitude of origin 12°S, false easting
-   5,000,000 m, false northing 10,000,000 m, GRS80 ellipsoid. Areas are
-   measured in square meters in this equal-area projection.
-3. Polygons belonging to the same process are unioned. This avoids counting
-   overlapping source polygons twice when measuring the geometry.
-4. `st_intersection()` cuts the process geometry at municipal boundaries.
-   Only intersections with positive area are retained. A touch along a shared
-   boundary by itself does not create a process-municipality row.
-5. The area of each resulting piece is measured in square meters as
-   `intersection_area_m2`.
-   The area of the whole process geometry, before the cut, is
-   `source_area_m2`; it repeats in every municipality the process reaches.
-
-The projection follows IBGE's recommendation for area calculations (equal-area
-Albers projection, standard parallels 2°S and 22°S, origin at 12°S and
-54°W), described in the
-[BC250 technical documentation](https://geoftp.ibge.gov.br/cartas_e_mapas/bases_cartograficas_continuas/bc250/versao2023/informacoes_tecnicas/documentacao_tecnica__bc250_2023.pdf)
-(section "Cálculo de áreas e extensões"). The false easting and northing
-(5,000,000 m and 10,000,000 m) only shift the coordinates and do not affect
-areas.
-
-The result has **one row per process-municipality pair**. A process that
-intersects three municipalities appears three times. A process without any
-positive-area municipal intersection is retained once with missing (`NA`)
-municipality, state and region fields.
-
-Two consequences to keep in mind:
-
-- `area_m2` is the sum of the ANM source area values across all polygons of
-  the process. That full process value is repeated in each municipality the
-  process reaches. It is **not additive across municipalities**: summing those
-  rows would count the same process value more than once.
-- `intersection_area_m2` measures the unique area of the process geometry
-  inside that municipality. This is not used to apportion `area_m2` or another
-  process attribute, such as production.
-- The result has no geometry, and the state column comes from the matched municipality, not from the source.
-
-The same method is used for active (`sigmine_active`) and inactive
-(`sigmine_inactive`) processes.
+For full details on the spatial overlay methodology, municipal mesh, equal-area Albers projection, sliver flags, and area columns, see the [Spatial Overlay wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ### Important Limitations
 
