@@ -2,11 +2,23 @@
 # Joins extracted summaries back to municipalities by `ID` rather than
 # positional binding, so filtering or reordering `municipalities` never
 # misaligns rows.
+#
+# Each cell counts by the exact fraction of it inside the municipality
+# (`exact = TRUE`), the same fraction raster_cell_shares() returns as
+# `cell_share`: `fun = "sum"` gives sum(value * fraction), so a cell cut by a
+# boundary is split between the municipalities in proportion to the part of
+# it inside each one (the right rule for an area, PRODES); `fun = "mean"` gives
+# sum(value * fraction) / sum(fraction) over non-missing cells (the right rule
+# for a per-area quantity such as a temperature or a depth in mm,
+# TerraClimate). terra's `weights = TRUE` only approximates the fraction, so a
+# mean rebuilt from `cell_share` would not reproduce it, and summed fractions
+# would not add up to the whole cell. In longitude/latitude the fraction is a
+# fraction of the cell, not an area: cells are not weighted by their size,
+# which changes by under 1% across the latitudes a municipality spans.
 
 raster_municipal_extract <- function(raster,
                                      municipalities,
                                      fun = c("sum", "mean"),
-                                     weights = TRUE,
                                      na.rm = TRUE) {
   fun <- match.arg(fun)
   municipal_overlay_check_municipalities(municipalities)
@@ -24,7 +36,7 @@ raster_municipal_extract <- function(raster,
     raster,
     terra::vect(municipalities),
     fun = match.fun(fun),
-    weights = weights,
+    exact = TRUE,
     na.rm = na.rm
   )
 

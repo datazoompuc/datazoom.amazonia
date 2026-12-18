@@ -298,8 +298,14 @@ load_ibama <- function(dataset,
         datazoom.amazonia::municipalities %>% dplyr::select(code_muni, legal_amazon),
         by = "code_muni"
       ) %>%
+      # NA where the municipality IS the declared one (muni_method
+      # "declared"): there is nothing independent to compare it with
       dplyr::mutate(
-        muni_divergent = municipal_divergence(code_muni, code_muni_fonte)
+        muni_divergent = dplyr::if_else(
+          muni_method %in% "declared",
+          NA,
+          municipal_divergence(code_muni, code_muni_fonte)
+        )
       ) %>%
       tibble::as_tibble()
 

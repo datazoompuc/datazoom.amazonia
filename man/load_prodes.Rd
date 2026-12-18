@@ -26,7 +26,7 @@ load_prodes(
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble} with the selected data if raw_data is \code{FALSE}, and a \code{SpatRaster} is \code{TRUE}.
+A \code{tibble} with one row per Legal Amazon municipality and year if \code{raw_data} is \code{FALSE} (municipality columns named as in \code{load_climate()} and \code{load_sigmine()}: \code{municipality_code}, \code{municipality}, \code{state_code}, \code{state}, ...; \code{cod_municipio}, \code{municipio}, ... with \code{language = "pt"}), and a \code{SpatRaster} if \code{TRUE}.
 }
 \description{
 Loads data on deforestation in the Legal Amazon region.
