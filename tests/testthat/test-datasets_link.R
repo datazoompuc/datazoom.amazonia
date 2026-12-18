@@ -524,6 +524,29 @@ fixture <- fixture %>%
     )
   )
 
+# Delta #27 -- censoagro (2026-12-13; see actions/scrapers/resolve_censoagro.R):
+# The 9 classified tables now spell out their classification in sidra_code
+# ("263/c220/all", ..., "6907/c12443/110056") so load_censoagro() avoids
+# sidrar's Cloudflare-challenged HTML lookup; table 265 has no classification
+# and stays bare ("265"). docs_url (each row's /tabela/<table> page) and
+# resolver were populated too (not datasets_link() columns). iema and imazon
+# keep their existing url and available_time unchanged.
+fixture <- fixture %>%
+  dplyr::mutate(
+    sidra_code = dplyr::case_when(
+      survey == "censoagro" & dataset == "agricultural_area_use" ~ "264/c222/all",
+      survey == "censoagro" & dataset == "agricultural_land_area" ~ "263/c220/all",
+      survey == "censoagro" & dataset == "agricultural_producer_condition" ~ "280/c12441/all",
+      survey == "censoagro" & dataset == "animal_production" ~ "281/c12443/all",
+      survey == "censoagro" & dataset == "animal_products" ~ "282/c12444/all",
+      survey == "censoagro" & dataset == "livestock_production" ~ "6907/c12443/110056",
+      survey == "censoagro" & dataset == "vegetable_production_area" ~ "283/c12445/all",
+      survey == "censoagro" & dataset == "vegetable_production_permanent" ~ "1730/c227/all",
+      survey == "censoagro" & dataset == "vegetable_production_temporary" ~ "1731/c226/all",
+      TRUE ~ sidra_code
+    )
+  )
+
 # Delta #23 -- available_time coverage (2026-11-01; see resolve_mapbiomas.R,
 # resolve_epe.R and resolve_aneel.R). Two changes:
 #   * A `geo_level` column, and one line per row for a dataset whose rows

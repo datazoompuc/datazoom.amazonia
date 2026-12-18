@@ -55,14 +55,26 @@ load_censoagro <- function(dataset, raw_data = FALSE,
   param$time_period <- time_period
   param$language <- language
 
+  if (is.numeric(param$dataset)) {
+    known <- sidra_dataset_of_table(param$source, param$dataset)
+    if (!is.null(known)) {
+      param$dataset <- known
+    }
+  }
+
   if (!is.numeric(param$dataset)) {
-    param$code <- datasets_link() %>%
-      dplyr::filter(dataset == param$dataset) %>%
-      dplyr::select(sidra_code) %>%
-      unlist() %>%
-      as.numeric()
+    raw_code <- datasets_link(source = param$source, dataset = param$dataset) %>%
+      purrr::pluck("sidra_code")
+    code_parts <- sidra_code_parts(raw_code)
+    param$code <- code_parts$table
+    param$classific <- code_parts$classific
+    param$category <- code_parts$category
   } else {
+    # Unlisted SIDRA table number: keep sidra_download()'s legacy default
+    # (classific = "all", category = "all") instead of dropping classifications.
     param$code <- param$dataset
+    param$classific <- "all"
+    param$category <- "all"
   }
 
   # check if dataset and time_period are valid
@@ -73,13 +85,22 @@ load_censoagro <- function(dataset, raw_data = FALSE,
   ## Download ##
   ##############
 
+  # FRAGILE: every Censo Agro dataset's SIDRA table id and classification
+  # (`263/c220/all`, `264/c222/all`, `265`, `280/c12441/all`, `281/c12443/all`,
+  # `282/c12444/all`, `283/c12445/all`, `1730/c227/all`, `1731/c226/all`,
+  # `6907/c12443/110056`) comes from the manifest via sidra_code_parts().
+  # A bare code (265) means "no classification" and routes through
+  # sidra_get_table() to avoid sidrar scraping IBGE's Cloudflare-challenged
+  # HTML page. Verified every run by actions/scrapers/resolve_censoagro.R.
   dat <- as.list(as.character(param$time_period)) %>%
     purrr::map(function(year_num) {
       suppressWarnings(
         sidra_download(
           sidra_code = param$code,
           year = year_num,
-          geo_level = param$geo_level
+          geo_level = param$geo_level,
+          classific = param$classific,
+          category = param$category
         )
       )
     }) %>%
@@ -106,10 +127,14 @@ load_censoagro <- function(dataset, raw_data = FALSE,
     dplyr::select(-c(nivel_territorial_codigo, nivel_territorial, ano_codigo)) %>%
     dplyr::mutate(valor = as.numeric(valor))
 
-  # grouping variable, with classifics, when applicable
-
+  # FRAGILE: relies on the classification label appearing as the last column
+  # of sidrar's response (renamed to `group_id`) for all classified historical
+  # tables, on unit code 1620 ("Mil cabecas") in `animal_production`, and on
+  # variable id 216 ("Area colhida") being excluded when filling `unit_id`.
+  # Table variables and classifications are re-verified by
+  # actions/scrapers/resolve_censoagro.R.
   if (param$dataset %in% c(
-    "land_area_total", "area_use", "land_area_producer_condition",
+    "agricultural_land_area", "agricultural_area_use", "agricultural_producer_condition",
     "animal_production", "animal_products", "vegetable_production_area",
     "vegetable_production_temporary", "vegetable_production_permanent"
   )) {

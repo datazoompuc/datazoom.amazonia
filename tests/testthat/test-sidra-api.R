@@ -231,7 +231,7 @@ test_that("a table with no classification is refused unless the caller allows it
   expect_length(tab$classifications, 0)
 })
 
-test_that("a table with two classifications is always refused", {
+test_that("a table with two classifications is refused unless an explicit classification and category are passed", {
   two <- list(list(id = 81L, nome = "x", categorias = list(list(id = 1L, nome = "a"))), list(id = 99L, nome = "y", categorias = list(list(id = 1L, nome = "a"))))
   for (allow in c(FALSE, TRUE)) {
     expect_match(
@@ -240,6 +240,27 @@ test_that("a table with two classifications is always refused", {
       fixed = TRUE
     )
   }
+
+  seen <- new.env()
+  tab <- check(
+    serve(c(`215` = "Mil Reais"), classifications = two, seen = seen),
+    "215",
+    classific = "c99",
+    category = "1"
+  )
+  expect_equal(tab$problem, character(0))
+  expect_equal(seen$urls[2], "https://apisidra.ibge.gov.br/values/t/77/n1/all/v/215/p/all/c99/1")
+
+  expect_match(
+    check(serve(c(`215` = "Mil Reais"), classifications = two), "215", classific = "c777", category = "1")$problem,
+    "has no classification c777",
+    fixed = TRUE
+  )
+  expect_match(
+    check(serve(c(`215` = "Mil Reais"), classifications = two), "215", classific = "c99", category = "999")$problem,
+    "has no category 999",
+    fixed = TRUE
+  )
 })
 
 test_that("each way IBGE can answer wrongly is a returned problem naming the URL or the reason, never an exception", {
