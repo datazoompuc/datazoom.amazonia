@@ -145,6 +145,7 @@ remotes::install_github("datazoompuc/datazoom.amazonia")
 |----|----|
 | **[Legal Amazon Municipalities](#legal-amazon-municipalities)** | *Dataset with Brazilian cities and whether they belong to the Legal Amazon* |
 | **[The ‘googledrive’ package](#googledrive)** | *Troubleshooting and information for downloads from Google Drive* |
+| **[Spatial Overlay Methodology](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)** | *How the package relates vector and raster spatial sources to Brazilian municipalities* |
 
 </table>
 
@@ -463,7 +464,14 @@ residual <- load_prodes(
 - **Simplified for analysis**: Loses spatial detail but much smaller
   files
 - **Aggregation**: Total deforested area per municipality per year
+  (August of previous year to July of indicated year; mapped increments
+  differ from INPE’s cloud-adjusted official rate)
 - **Ideal for**: Time series, trend analysis, comparative studies
+- **Methodology**: Uses `raster_municipal_extract()`
+  (`terra::extract(..., weights = TRUE)`) over Legal Amazon
+  municipalities; see the [Spatial Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+  for details.
 
 ### Data Quality and Accuracy
 
@@ -631,26 +639,54 @@ yourself before stacking datasets from different products.
 
 ## Important Data Characteristics
 
-### Raw Data Structure
+### Municipality of each alert
 
-The raw DETER data from INPE reports one alert/detection per row, with
-each row typically associated with a single municipality in the raw
-data. However, **many alerts actually overlap multiple municipalities**
-(typically 2-4 municipalities) that are not all shown in the original
-records.
+Every treated dataset has **one row per alert and municipality**. All
+four products are cut at the boundaries of the package’s municipal mesh,
+so they share one geography. The area columns are in square metres,
+measured on the geometry in IBGE’s equal-area Albers projection:
 
-### Data Processing
+- `intersection_area_m2`: the area of the alert inside that
+  municipality. `area` is the same value as a `units` object.
+- `source_area_m2`: the area of the source polygon. It repeats in every
+  municipality the polygon reaches, so it is **not additive across
+  municipalities**.
+- `is_sliver`: `TRUE` for a piece under 1,000 m² or under 0.1% of the
+  source polygon. Such a piece usually comes from a polygon edge that
+  runs along a municipal boundary without matching it exactly. Keep it
+  when adding up area; leave it out when counting alerts per
+  municipality.
 
-This package provides an important enhancement: **spatial intersection
-with IBGE municipality geometries** (2019 version) to identify ALL
-municipalities that each DETER alert overlaps with. This creates a more
-complete and accurate geographic picture than the original raw data.
+`alert_id` is the source’s own identifier, so it survives a new
+download: the UUID for `deter_pantanal` and `deter_non_forest`, and the
+FID for `deter_amz` and `deter_cerrado`, which have no UUID. The FID
+looks like `10000_hist` or `9_curr`; it may change when INPE moves an
+alert from its current to its historical database. An alert that crosses
+a municipal boundary becomes one row per municipality: count alerts with
+`alert_id`, not rows. An alert that reaches no municipality is kept
+once, with municipality fields and `intersection_area_m2` missing.
 
-**Important note on CRS metadata**: `load_deter()` reprojects internally
-to IBGE’s official equal-area projection for area calculations (Albers,
-SIRGAS 2000/GRS80, central meridian -54) before computing `area` and
-overlaying municipality boundaries – not UTM zones (see “Important
-Considerations” below for the exact parameters).
+The products differ in what they publish:
+
+| Dataset | Source polygon | Municipality declared by the source |
+|----|----|----|
+| `deter_amz`, `deter_cerrado` | A part of an alert: INPE publishes each alert already cut by its own municipal boundaries, and nothing links the parts of one alert | Yes, kept as `code_muni_source`; `muni_divergent` is `TRUE` where it differs from the mesh |
+| `deter_pantanal`, `deter_non_forest` | The whole alert (`source_area_m2` equals the source’s `AREA_KM`) | No: `code_muni_source` and `muni_divergent` are missing |
+
+INPE’s municipal boundaries are not exactly the package’s, which is why
+the declared municipality is kept apart and never replaces the one found
+with the mesh.
+
+The package’s municipal mesh is IBGE’s 2020 mesh (from `geobr`),
+simplified so that neighbouring municipalities keep sharing one boundary
+line and do not overlap.
+
+**Important note on CRS metadata**: `load_deter()` projects alerts to
+IBGE’s equal-area Albers projection before cutting at municipality
+boundaries and measuring areas. For full details on the spatial overlay
+methodology, municipal mesh, projection, sliver flags, and area columns,
+see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -672,16 +708,13 @@ dataset = "deter_non_forest"  # Non-forest areas of the Legal Amazon
 Controls whether to download the original data or the processed/enhanced
 version.
 
-- `TRUE`: Returns raw INPE data with limited municipality information
-- `FALSE`: Returns treated data with spatial intersection to identify
-  all affected municipalities, standardized English variable names
+- `TRUE`: Returns the INPE data as published
+- `FALSE`: Returns treated data: one row per alert and municipality,
+  standardized area columns and variable names
 
 ``` r
 raw_data = FALSE  # logical
 ```
-
-**Recommendation**: Use `raw_data = FALSE` to get the enhanced
-municipality identification from spatial intersection.
 
 ### 3. **language**
 
@@ -730,25 +763,17 @@ deter_non_forest <- load_deter(
 
 ## Data Notes
 
-### Raw Data Limitations
-
-- **Original INPE data**: Shows one alert per municipality, even when
-  alerts overlap multiple municipalities
-- **Enhanced version**: Spatial intersection with IBGE 2019 municipality
-  boundaries identifies all affected municipalities
-- **Advantage of treated data**: More complete geographic picture of
-  deforestation extent
-
 ### Data Structure
 
 Each alert/row typically contains: - **Spatial geometry**: Polygon
 coordinates (SF object) - **Detection date**: When the alert was
 issued - **Alert type**: Deforestation, forest degradation, or other
 disturbance (the label vocabulary differs between products, see above) -
-**Area**: Size of detected change in square metres (a `units` object,
-`[m^2]`) - **Municipality**: Geographic unit identification - **State**:
-Brazilian state - **Metadata**: Satellite source, confidence level
-(varies by product)
+**Area**: `intersection_area_m2` and `source_area_m2`, in square metres
+(see “Municipality of each alert”); `area` repeats
+`intersection_area_m2` as a `units` object, `[m^2]` - **Municipality**:
+Geographic unit identification - **State**: Brazilian state -
+**Metadata**: Satellite source, confidence level (varies by product)
 
 ### Important Considerations
 
@@ -758,14 +783,12 @@ Brazilian state - **Metadata**: Satellite source, confidence level
     continuously updated
 3.  **Minimum detection size**: Varies by sensor; typically 25 hectares
     for Amazon, larger for Cerrado
-4.  **CRS metadata**: `load_deter()` reprojects internally to IBGE’s
-    official equal-area projection for area calculations (Albers, SIRGAS
-    2000/GRS80, central meridian -54, latitude of origin -12, standard
-    parallels -2 and -22, false easting/northing 5,000,000/10,000,000)
-    before computing `area` and overlaying municipality boundaries – not
-    UTM zones.
-5.  **Overlapping municipalities**: Enhanced version accounts for alerts
-    crossing municipality boundaries
+4.  **CRS metadata**: Treated output geometry remains in IBGE’s
+    equal-area Albers projection; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for parameters and methodology.
+5.  **Alerts crossing municipality boundaries**: one row per
+    municipality reached; `source_area_m2` is never divided between them
 6.  **False positives possible**: Satellite detection can occasionally
     misclassify cloud shadows or other features as forest loss
 
@@ -832,14 +855,35 @@ systems. Key points:
 ### Spatial Integration
 
 This package enhances the raw DEGRAD data by: - Intersecting DEGRAD
-spatial polygons with IBGE municipality boundaries (2019 version) -
-Providing municipality identification for each degradation event -
-Converting to Simple Features (SF) objects for spatial analysis
+spatial polygons with the package’s Legal Amazon municipal boundaries -
+Providing one row for each source polygon and municipality pair with
+positive-area overlap - Returning both the complete polygon area and the
+area of its piece inside each municipality - Keeping unmatched source
+polygons with missing municipality codes
 
-**Note on CRS**: `load_degrad()` reprojects internally to IBGE’s
-official equal-area projection for area calculations (Albers, SIRGAS
-2000/GRS80, central meridian -54) before computing `area` and overlaying
-municipality boundaries – not UTM zones.
+The package’s municipal mesh is IBGE’s 2020 mesh (from `geobr`),
+simplified so that neighbouring municipalities keep sharing one boundary
+line and do not overlap.
+
+**Area fields**: `source_area_m2` is measured on the complete source
+polygon before the municipal cut. It is repeated for every municipality
+reached, so values across municipal rows are **not additive**.
+`intersection_area_m2` measures the part inside that municipality. The
+existing `area` field remains an alias for `intersection_area_m2`.
+
+The source shapefiles do not provide a stable polygon identifier.
+`source_feature_id` is generated from the edition year and row position
+and is dependable only for the same source-file version and row order. A
+polygon and a municipality make exactly one row: when the cut leaves
+several separate parts inside a municipality, they stay together as one
+multi-part geometry.
+
+**Note on CRS**: `load_degrad()` harmonizes each edition to SIRGAS 2000
+and projects to IBGE’s equal-area Albers projection before intersecting
+with municipalities and measuring areas in square metres. For full
+details on the spatial overlay methodology, municipal mesh, and sliver
+flags, see the [Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ------------------------------------------------------------------------
 
@@ -853,8 +897,9 @@ Detailed monitoring of forest degradation across the Legal Amazon.
 - **Time period**: 2007 onwards (but events within editions may vary)
 - **Spatial unit**: Polygons/spatial geometries with municipality
   identification
-- **Variables**: Event date/year, degradation type/cause, area,
-  municipality, state, edition
+- **Variables**: Edition year, degradation class, source feature
+  identifier, complete source area, municipal intersection area,
+  municipality and state codes
 - **Data format**: Simple Features (SF) spatial objects with geographic
   boundaries
 - **Use cases**:
@@ -929,7 +974,12 @@ The returned data is a Simple Features (SF) spatial object with:
 - **year**: Year when degradation was detected/event occurred
 - **degradation_type**: Type of degradation (logging, fire, agriculture,
   etc.)
-- **area_hectares**: Size of degradation event
+- **source_area_m2**: Area of the complete source polygon, repeated
+  across municipalities and not additive
+- **intersection_area_m2**: Geometric area of the polygon piece inside
+  the municipality; `area` retains this meaning
+- **source_feature_id**: Generated grouping key for one source row
+  within a specific edition file; not a permanent identifier
 - **municipality**: Name of affected municipality
 - **state**: Brazilian state
 - **edition**: Which DEGRAD edition this event appears in
@@ -976,10 +1026,10 @@ degradation causes
     single location point
 2.  **Municipality intersection**: Treated data identifies all
     municipalities polygon overlaps
-3.  **CRS handling**: `load_degrad()` reprojects internally to IBGE’s
-    official equal-area Albers projection before computing area and
-    overlaying municipality boundaries (see the CRS note above) – not
-    something the user needs to check manually
+3.  **CRS handling**: `load_degrad()` handles datum harmonization and
+    Albers reprojection internally; see the [Spatial Overlay
+    wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)
+    for details.
 4.  **Geometry validity**: Some polygons may have validity issues; use
     `st_is_valid()` to check
 
@@ -1337,6 +1387,16 @@ different stages of environmental enforcement:
     - Productively assets frozen due to illegal activities (typically
       deforestation)
     - Includes area size, location, and embargo date
+    - Reads IBAMA’s open-data CSV (`termo_de_embargo.csv`) and matches
+      municipalities in 3 tiers (`municipal_overlay()` -\>
+      point-in-polygon -\> `COD_MUNICIPIO`), recording `muni_method`
+      (`metodo_municipio`), `code_muni_source`, and `muni_divergent`.
+      For details, see the [Spatial Overlay
+      wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
+    - Returned as an `sf` object: the embargoed polygons are in the
+      `geometry` column (SIRGAS 2000). About half of the terms have no
+      polygon in IBAMA’s data; they are kept with an empty geometry, and
+      `data[!sf::st_is_empty(data), ]` keeps the ones that have one
     - Useful for measuring enforcement scope and geographic patterns
 2.  **Distributed Fines** (`"distributed_fines"`)
     - Environmental fines issued by IBAMA for violations
@@ -1385,10 +1445,13 @@ proceedings - Embargoed area totals - Fine totals and collection rates
     - `TRUE`: Individual-level records as originally recorded
     - `FALSE`: Treated/aggregated version of the data
 3.  **states**:
-    - Specifies which states to download (default: `"all"`)
+    - Specifies which states to return (default: `"all"`)
     - Single state example: `"AC"` (Acre)
     - Multiple states example: `c("AC", "AM", "AP")` (Acre, Amazonas,
       Amapá)
+    - The fines are published by IBAMA as one national file, which is
+      downloaded whole (about 25 to 30 MB, once per R session) even when
+      a single state is asked for
     - Does not apply to embargoed_areas dataset
 4.  **language**:
     - `"pt"`: Portuguese language labels and names
@@ -1469,6 +1532,11 @@ Categories**: Cloud coverage, nodata
 urbanization patterns, forest conservation
 
 ### 2. Land Cover Transitions (`"mapbiomas_transition"`)
+
+**Note**: `geo_level = "municipality"` is temporarily unavailable – the
+municipality file (Collection 9) is no longer served by MapBiomas, and
+no newer collection publishes municipality-level transitions.
+`geo_level = "biome"` (Collection 10) still works.
 
 Year-to-year changes in land cover including: - **Deforestation**:
 Conversion from forest to other uses - **Reforestation**: Conversion to
@@ -1554,7 +1622,8 @@ impacts, fire management
 1.  **dataset**: Eight possible choices (irrigation temporarily
     unavailable)
     - `"mapbiomas_cover"`: Land cover types
-    - `"mapbiomas_transition"`: Changes in land cover
+    - `"mapbiomas_transition"`: Changes in land cover (`"municipality"`
+      temporarily unavailable; biome works)
     - `"mapbiomas_deforestation_regeneration"`: Deforestation only (see
       note above – regeneration is a separate dataset)
     - `"mapbiomas_secondary_vegetation"`: Forest regeneration/regrowth
@@ -1570,13 +1639,14 @@ impacts, fire management
       analysis)
 3.  **geo_level**: Varies by dataset
     - For `"mapbiomas_cover"`: `"municipality"` or `"indigenous_land"`
-    - For `"mapbiomas_transition"`: `"municipality"` or `"biome"`
-      (faster)
+    - For `"mapbiomas_transition"`: `"biome"` only (`"municipality"`
+      temporarily unavailable)
     - For `"mapbiomas_deforestation_regeneration"`: `"municipality"`
       only
     - For `"mapbiomas_secondary_vegetation"`: `"municipality"` only
     - For `"mapbiomas_mining"`: `"indigenous_land"` or `"municipality"`
-    - For `"mapbiomas_irrigation"`: `"state"` or `"biome"`
+    - For `"mapbiomas_irrigation"`: `"state"` or `"biome"` (both
+      temporarily unavailable)
     - For `"mapbiomas_water"`: `"municipality"` or `"biome"` (`"state"`
       currently unavailable)
     - For `"mapbiomas_fire"`: `"state"` only
@@ -1706,6 +1776,13 @@ TerraClimate provides 13 main climate and water balance variables:
 
 - **Resolution**: Approximately 4 km (0.04° at equator)
 - **Coverage**: Global; subset available for Brazil and Legal Amazon
+  (bounding box derived from the municipal mesh)
+- **Municipal aggregation**: Uses
+  `raster_municipal_extract(..., fun = "mean", weights = TRUE)` to
+  return a municipality × month `tibble` (`raw_data = TRUE` returns
+  cell-level `cell_id` and `cell_share`). For details, see the [Spatial
+  Overlay
+  wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 - **Coordinates**: WGS84 latitude/longitude
 
 ### Temporal Resolution
@@ -2819,9 +2896,10 @@ Statistics). This dataset includes:
 
 - **Population estimates**: Official projections and estimates for
   non-census years
-- **Census data**: Actual population counts from census years (2007,
-  2010)
-- **Time coverage**: Data from 2001 to 2021 (with some gaps)
+- **Census data**: Actual population counts from the 2007 population
+  count and the 2010 and 2022 censuses
+- **Time coverage**: Data from 2001 to 2026, except 2023 (IBGE published
+  no estimate for it)
 - **Geographic detail**: Available at country, state, and municipality
   levels
 - **Regular updates**: Annual estimates published by IBGE
@@ -2834,12 +2912,13 @@ demographic trends, and supporting policy and development planning.
 
 ### Data Source and Methodology
 
-Population data comes from: - **Census years (2007, 2010)**: Actual
-population enumeration - **Estimation years (2001-2006, 2008-2009,
-2011-2021)**: IBGE official population projections based on census data
-and vital statistics - **Methodology**: Cohort-component methodology
-considering births, deaths, migration - **Updates**: Revised annually as
-new vital statistics data becomes available
+Population data comes from: - **Count and census years (2007, 2010,
+2022)**: Actual population enumeration - **Estimation years (2001-2006,
+2008-2009, 2011-2021, 2024-2026)**: IBGE official population projections
+based on census data and vital statistics - **Methodology**:
+Cohort-component methodology considering births, deaths, migration -
+**Updates**: Revised annually as new vital statistics data becomes
+available
 
 For more information, visit [IBGE Population
 Estimates](https://www.ibge.gov.br/en/statistics/social/population/).
@@ -2853,9 +2932,9 @@ Estimates](https://www.ibge.gov.br/en/statistics/social/population/).
 Official Brazilian population statistics and estimates.
 
 - **Coverage**: All Brazilian municipalities, states, and national level
-- **Time period**: 2001 to 2021
-- **Data types**: Census counts (2007, 2010) and official estimates
-  (other years)
+- **Time period**: 2001 to 2026 (no 2023)
+- **Data types**: Count and census results (2007, 2010, 2022) and
+  official estimates (other years)
 - **Geographic levels**: Country, State, Municipality
 - **Use cases**:
   - Calculate per capita indicators for all metrics
@@ -2871,13 +2950,18 @@ Official Brazilian population statistics and estimates.
 
 ### Census Years vs. Estimate Years
 
-| Year Type | Years                           | Nature                    |
-|-----------|---------------------------------|---------------------------|
-| Census    | 2007, 2010                      | Actual population count   |
-| Estimates | 2001-2006, 2008-2009, 2011-2021 | Official IBGE projections |
+| Year Type | Years | Nature |
+|----|----|----|
+| Count / census | 2007, 2010, 2022 | Actual population count |
+| Estimates | 2001-2006, 2008-2009, 2011-2021, 2024-2026 | Official IBGE projections |
 
 Census years provide actual counts; other years are official
-projections.
+projections. In the treated data the resident population of a count or
+census year is the column `population_v93`, and an estimate is
+`estimated_population_v9324` (`populacao_residente_v93` and
+`populacao_residente_estimada_v9324` with `language = "pt"`), so a
+series that crosses both kinds of year has one of the two empty in each
+row.
 
 ### Population Definition
 
@@ -2927,8 +3011,8 @@ geo_level = "municipality"  # character string
 
 Specifies which year(s) to download.
 
-**Available years**: 2001-2006, 2007 (census), 2008-2009, 2010 (census),
-2011-2021
+**Available years**: 2001-2006, 2007 (count), 2008-2009, 2010 (census),
+2011-2021, 2022 (census), 2024-2026 (there is no 2023)
 
 ``` r
 time_period = 2020              # single year
@@ -3002,7 +3086,8 @@ calculations.
 
 ### Census vs. Estimate Quality
 
-- **Census years (2007, 2010)**: High quality, actual counts
+- **Count and census years (2007, 2010, 2022)**: High quality, actual
+  counts
 - **Estimate years**: Official IBGE projections based on demographic
   models
 - **Estimates are less certain**: Especially for small geographic areas
@@ -3488,7 +3573,8 @@ Complete municipal GDP statistics with sectoral detail.
 - **Sectors included**: Agriculture, industry, services, public
   administration
 - **Measurement**: Brazilian Real (R\$) at current prices
-- **Time period**: Varies by year; typically 2002 onwards
+- **Time period**: 2002 to 2023 (see “Data Coverage”: 2022 and 2023 have
+  fewer variables)
 - **Use cases**:
   - Identify richest and poorest municipalities
   - Analyze regional economic disparities
@@ -3620,6 +3706,13 @@ minus subsidies - Additional detail depends on specific IBGE release
 
 - **All municipalities**: Includes all 5,570+ Brazilian municipalities
 - **Time lag**: Data typically released 2+ years after reference year
+- **2022 and 2023 have fewer variables**: as of 2026-10-30, IBGE’s table
+  has, for these two years, only GDP at current prices and its shares in
+  the GDP of larger areas (Brazil, region, state, meso- and
+  micro-region). Taxes and value added, in total and by activity, and
+  their shares stop at 2021. With `time_period = 2022:2023` the result
+  has only those columns; with a range that also includes earlier years
+  the other columns are `NA` for 2022 and 2023
 - **Revisions**: IBGE periodically revises historical data
 
 ### Important Limitations
@@ -3654,14 +3747,23 @@ organizations operating in the country.
 
 The CEMPRE dataset includes:
 
-- **Time Period**: Annual data from 1985 to the most recent available
-  year
+- **Time Period**: Annual data from 2006 to 2024 (IBGE publishes it in
+  two tables, see the note below)
 - **Geographic Coverage**: All Brazilian states, regions, and
   municipalities
 - **Sectoral Detail**: Economic activities classified by CNAE
   (Classificação Nacional de Atividades Econômicas)
 - **Variables**: Number of establishments, total employment, average
   salary, payroll totals, and other firm characteristics
+
+**A break between 2021 and 2022.** IBGE publishes CEMPRE in two SIDRA
+tables with the same structure: table 6449 for 2006 to 2021, which it
+has closed, and table 9418 for 2022 onwards. `load_cempre()` reads each
+year from the table that has it, but the two do not join up: Brazil’s
+number of companies and other organizations goes from 5.75 million in
+2021 to 9.43 million in 2022, and the number of people employed from
+55.3 to 62.7 million. A comparison across 2021 and 2022 is a comparison
+across two different series.
 
 ## Dataset Description
 
@@ -3981,7 +4083,7 @@ Production data from forest crop plantations (timber and non-timber
 products).
 
 - **Coverage**: All Brazilian forest crops and related products
-- **Time period**: 1986 to 2019
+- **Time period**: 1986 to 2025
 - **Geographic levels**: Country, Region, State, Municipality
 - **Key variables**: Quantity produced, value of production, by product
   type
@@ -4000,7 +4102,7 @@ Data on silviculture activities including afforestation, reforestation,
 and forest management.
 
 - **Coverage**: All silviculture operations across Brazil
-- **Time period**: 1986 to 2019
+- **Time period**: 1986 to 2025
 - **Geographic levels**: Country, Region, State, Municipality
 - **Key variables**: Quantity and value of silviculture products, area
   under management
@@ -4019,7 +4121,7 @@ Total existing area used for silviculture operations, disaggregated by
 forest species.
 
 - **Coverage**: All silviculture land areas in Brazil
-- **Time period**: 2013 to 2019 (limited historical coverage)
+- **Time period**: 2013 to 2025 (limited historical coverage)
 - **Geographic levels**: Country, Region, State, Municipality
 - **Key variables**: Total area by species (hectares), area by type of
   forest operation
@@ -4042,9 +4144,9 @@ forest species.
 Selects which forestry dataset to download.
 
 ``` r
-dataset = "pevs_forest_crops"       # Forest crop production (1986-2019)
-dataset = "pevs_silviculture"       # Silviculture production (1986-2019)
-dataset = "pevs_silviculture_area"  # Silviculture land area (2013-2019)
+dataset = "pevs_forest_crops"       # Forest crop production (1986-2025)
+dataset = "pevs_silviculture"       # Silviculture production (1986-2025)
+dataset = "pevs_silviculture_area"  # Silviculture land area (2013-2025)
 ```
 
 ### 2. **raw_data**
@@ -4081,9 +4183,15 @@ Defines which year(s) to download.
 
 | Dataset                  | Available Years |
 |--------------------------|-----------------|
-| `pevs_forest_crops`      | 1986-2019       |
-| `pevs_silviculture`      | 1986-2019       |
-| `pevs_silviculture_area` | 2013-2019       |
+| `pevs_forest_crops`      | 1986-2025       |
+| `pevs_silviculture`      | 1986-2025       |
+| `pevs_silviculture_area` | 2013-2025       |
+
+For 2025 IBGE reports products it did not report before (as of
+2026-10-31: ten more fruits, nuts and oilseeds in `pevs_forest_crops`,
+and, in the two silviculture datasets, the species acacia negra, cedro
+australiano, mogno africano and teca, apart from “other species”), so
+those years have columns the earlier years do not.
 
 ``` r
 time_period = 2019              # single year
@@ -4490,16 +4598,15 @@ the former National Department of Mineral Production (DNPM).
 
 This dataset provides:
 
-- **Active mining operations**: All legally authorized mining projects
-  across Brazil
-- **Mine locations**: Geographic coordinates and spatial extent
-- **Product information**: What minerals/resources are being mined
-- **Operational status**: Whether mines are active, suspended, or
-  recovering
-- **Area data**: Size of mining concessions and operating areas
-- **Company information**: Operator and ownership details
-- **Environmental permits**: Status of environmental authorization
-- **Geographic coverage**: National coverage including Legal Amazon
+- **Mining processes**: Every mining process registered with the ANM, as
+  polygons (some processes have more than one polygon)
+- **Process phase**: Where the process stands in the ANM workflow
+  (research authorization, mining concession, licensing, among others)
+- **Substance and use**: The mineral and the use registered for the
+  process
+- **Company**: The name registered for the process (active dataset only)
+- **Area**: Polygon area, in square meters in the treated data
+- **Geographic coverage**: National coverage, including the Legal Amazon
   region
 
 SIGMINE data is critical for understanding Brazil’s mining sector impact
@@ -4508,10 +4615,10 @@ regions like the Amazon.
 
 ### Data Source and Information
 
-SIGMINE data comes from: - Brazilian mining authorization and regulatory
-system - Geological Service of Brazil (SGB-CPRM) - Environmental
-licensing agencies - Updated continuously as mining permits are
-issued/revoked - Publicly accessible through government databases
+SIGMINE data comes from: - The open data portal of the ANM
+([dadosabertos.anm.gov.br](https://dadosabertos.anm.gov.br/)), as zipped
+shapefiles - The function downloads the version available at the time of
+the call - Publicly accessible, with no login required
 
 For more information, visit the [National Mining Agency
 (ANM)](https://www.gov.br/anm/pt-br) and mining databases.
@@ -4520,16 +4627,25 @@ For more information, visit the [National Mining Agency
 
 ## Available Datasets
 
-### **sigmine_active (Active Mining Operations)**
+### **sigmine_active (Active Mining Processes)**
 
-Comprehensive registry of legally operating mining projects in Brazil.
+Registry of the mining processes that are active at the ANM, in any
+phase.
 
-- **Coverage**: All active, legally authorized mining operations.
-- **Status**: Currently operating, suspended, or in recovery phases.
+- **Coverage**: All active processes. This is not limited to mines in
+  operation: the largest group is research authorizations (*Autorização
+  de Pesquisa*), followed by research and mining requests, licensing,
+  and mining concessions.
 - **Geographic levels**: National coverage with state and municipality
   identification.
+- **Variables**: process, number, year, area, id, phase, last event,
+  company, mineral, use, state and process description, plus the polygon
+  (see “Data Structure”).
+- **Missing values**: Fields registered as “DADO NÃO CADASTRADO” at the
+  source (company, mineral, use and state) become `NA` in the treated
+  data.
 
-### **sigmine_inactive (Inactive Mining Operations)**
+### **sigmine_inactive (Inactive Mining Processes)**
 
 Registry of inactive mining processes across Brazil.
 
@@ -4537,21 +4653,18 @@ Registry of inactive mining processes across Brazil.
   in Brazil that are no longer active.
 - **Geographic levels**: National coverage with state and municipality
   identification.
-- **Key variables**: Mine name, operator, location, mineral type, area,
-  authorization status
-- **Mineral types**: Precious metals, industrial minerals, energy
-  minerals (coal, uranium), others
-- **Environmental data**: Environmental license status, compliance
-  information
-- **Spatial data**: Polygon boundaries of mining concessions/operations
-- **Use cases**:
-  - Assess mining impacts in regions of interest
-  - Identify mining activity in conservation areas
-  - Analyze relationships between mining and deforestation
-  - Economic analysis of mining sector
-  - Environmental impact assessment
-  - Conflict identification (mining vs. indigenous lands, protected
-    areas)
+- **Variables**: process, number, year, area, id, process description,
+  plus the polygon. The ANM does not publish company, mineral, phase,
+  last event or state for inactive processes, so these columns do not
+  exist in this dataset.
+
+Possible uses of both datasets:
+
+- Assess mining activity in regions of interest
+- Identify mining processes inside conservation areas
+- Analyze relationships between mining and deforestation
+- Identify overlaps between mining processes and indigenous lands or
+  protected areas
 
 ------------------------------------------------------------------------
 
@@ -4561,8 +4674,8 @@ Registry of inactive mining processes across Brazil.
 
 Select the mining registry dataset to download:
 
-- `"sigmine_active"`: Active mining operations
-- `"sigmine_inactive"`: Inactive mining operations
+- `"sigmine_active"`: Active mining processes
+- `"sigmine_inactive"`: Inactive mining processes
 
 ``` r
 dataset = "sigmine_active"
@@ -4572,17 +4685,37 @@ dataset = "sigmine_active"
 
 Controls whether to download original or processed data.
 
-- `TRUE`: Returns raw SIGMINE/DNPM data format with original coding
-- `FALSE`: Returns treated data with English variable names and
-  standardized formatting
+- `TRUE`: Returns the ANM shapefile as published (an `sf` object). Only
+  the column names are cleaned: they stay in Portuguese, and the area
+  stays in hectares (`area_ha`). The parameters `geo_level` and
+  `language` are ignored.
+- `FALSE`: Returns treated data: columns renamed according to
+  `language`, area converted from hectares to square meters (`area_m2`)
+  and, for `sigmine_active`, “DADO NÃO CADASTRADO” converted to `NA`.
 
 ``` r
 raw_data = FALSE  # logical
 ```
 
-### 3. **language**
+### 3. **geo_level**
 
-Output language for variable names and documentation.
+Geographic level of the treated data (ignored when `raw_data = TRUE`).
+
+- `"state"` (default): One row per polygon, as an `sf` object. There is
+  no aggregation and no spatial join; the state is the one reported at
+  the source (not available for `sigmine_inactive`).
+- `"municipality"`: Each process is intersected with the package’s
+  municipal mesh, returning a table with one row per
+  process-municipality pair and no geometry. See “How municipality-level
+  data is built”.
+
+``` r
+geo_level = "state"  # character string
+```
+
+### 4. **language**
+
+Output language for variable names (treated data only).
 
 - `"pt"`: Portuguese
 - `"eng"`: English
@@ -4595,15 +4728,51 @@ language = "eng"  # character string
 
 ## Data Structure
 
-SIGMINE data typically includes:
+Treated `sigmine_active`, with `language = "eng"` (the Portuguese name
+from the source is in parentheses):
 
-- **Mine identification**: Name, registration number, operator
-- **Location**: State, municipality, geographic coordinates
-- **Resource**: Mineral type being mined
-- **Area**: Size of mining concession (square meters)
-- **Status**: Active, suspended, recovery, or other operational status
-- **Authorization**: Mining and environmental permits
-- **Geometry**: Spatial polygon of mining area (when available)
+| Variable | Description |
+|----|----|
+| `process` (`processo`) | Process identifier, as registered by the ANM |
+| `number` (`numero`) | Process number |
+| `year` (`ano`) | Process year |
+| `area_m2` (`area_ha`) | Polygon area in square meters (the source reports hectares) |
+| `id` | Identifier in the ANM file |
+| `phase` (`fase`) | Phase of the process (e.g. research authorization, mining concession, licensing) |
+| `last_event` (`ult_evento`) | Last registered event |
+| `company` (`nome`) | Name registered for the process |
+| `mineral` (`subs`) | Substance |
+| `use` (`uso`) | Registered use |
+| `state` (`uf`) | State |
+| `process_description` (`ds_processo`) | Process description field from the ANM file |
+| `geometry` | Polygon (only at `geo_level = "state"`) |
+
+At the municipality level, `area_m2` is the sum of the source area
+values for all polygons of that process. The result also includes
+`intersection_area_m2`, the unique area of the process geometry inside
+each municipality, and `source_polygon_count`, the number of source
+polygons represented by the process row. In Portuguese these added
+fields are `area_intersecao_m2` and `numero_poligonais_origem`.
+
+At `geo_level = "municipality"` there is no `geometry`, and the table
+adds the municipality, state, and region codes and names
+(`municipality_code`, `municipality`, `state_code`, `state`,
+`state_name`, `region_code`, `region_name`). Here `state` comes from the
+matched municipality. The table has one row per process-municipality
+pair.
+
+A process can appear in more than one polygon in the ANM file (in the
+October 2026 data, 4,028 of the 261,025 active processes, 1.5%, and
+7,447 of the 652,652 inactive ones, 1.1%). At `geo_level = "state"` each
+polygon is a row. At `geo_level = "municipality"`, the source area
+values across all polygons of a process are summed into `area_m2` and
+repeated for each municipality reached. `intersection_area_m2` is a
+separate geometric measure: the unique part of the process footprint
+inside that municipality. Processes without a positive-area intersection
+are retained with missing municipality fields.
+
+Treated `sigmine_inactive`: `process`, `number`, `year`, `area_m2`,
+`id`, `process_description` and `geometry`.
 
 ------------------------------------------------------------------------
 
@@ -4612,10 +4781,11 @@ SIGMINE data typically includes:
 ### Example 1: Active mining data in portuguese
 
 ``` r
-# download treated active mining data in portuguese
+# download treated active mining data in portuguese, by state
 mining_active <- load_sigmine(
   dataset = "sigmine_active",
   raw_data = FALSE,
+  geo_level = "state",
   language = "pt"
 )
 ```
@@ -4623,85 +4793,106 @@ mining_active <- load_sigmine(
 ### Example 2: Active mining data in english
 
 ``` r
-# download treated active mining data in english
+# download treated active mining data in english, by state
 mining_eng <- load_sigmine(
   dataset = "sigmine_active",
   raw_data = FALSE,
+  geo_level = "state",
   language = "eng"
+)
+```
+
+### Example 3: Active mining data by municipality
+
+``` r
+# one row per process-municipality pair reached by the polygon intersection
+mining_munic <- load_sigmine(
+  dataset = "sigmine_active",
+  raw_data = FALSE,
+  geo_level = "municipality",
+  language = "eng"
+)
+```
+
+### Example 4: Inactive mining data
+
+``` r
+# inactive (closed) mining processes, by municipality
+mining_inactive <- load_sigmine(
+  dataset = "sigmine_inactive",
+  raw_data = FALSE,
+  geo_level = "municipality",
+  language = "eng"
+)
+```
+
+### Example 5: Raw ANM shapefile
+
+``` r
+# the shapefile as published by the ANM (columns in portuguese, area in hectares)
+mining_raw <- load_sigmine(
+  dataset = "sigmine_active",
+  raw_data = TRUE
 )
 ```
 
 ## Data Notes
 
-### Mining Authorization Status
+### Process phases
 
-SIGMINE tracks mines at various stages: - **Active**: Currently
-operating, producing minerals - **Suspended**: Temporarily halted
-operations - **Recovery**: Reclamation and environmental restoration
-phase - **Other**: Various other regulatory statuses
+The `phase` column of `sigmine_active` follows the ANM workflow. The
+most frequent values are research authorization (*Autorização de
+Pesquisa*), research request (*Requerimento de Pesquisa*), mining
+request (*Requerimento de Lavra*), licensing (*Licenciamento*),
+availability (*Disponibilidade*), garimpeiro mining request
+(*Requerimento de Lavra Garimpeira*), and mining concession (*Concessão
+de Lavra*). A record in this dataset therefore does not mean that a mine
+is operating.
 
-### Minerals Covered
+### Minerals
 
-SIGMINE includes: - **Precious metals**: Gold, silver, platinum -
-**Industrial minerals**: Iron, copper, aluminum, tin, others - **Energy
-minerals**: Coal, uranium - **Gemstones**: Diamonds, emeralds, others -
-**Construction minerals**: Sand, gravel, granite
+The `mineral` column holds the substance as registered by the ANM, as
+free text in Portuguese. Use `table(mining_active$mineral)` to see the
+values available.
 
 ### Data Updates
 
-- SIGMINE is continuously updated as new permits are issued/revoked
-- The dataset you access reflects the most current government registry
-- Historical changes available from government archives
+- The ANM republishes the files periodically
+- The function downloads the version available at the time of the call
+- Within one R session, a repeated call to the same dataset does not
+  download the file again
 
 ### Geographic Information
 
-- **Coordinates**: GPS coordinates of mine locations
-- **Polygons**: Spatial boundaries of mining concessions (when
-  available)
-- **Accuracy**: Depends on government survey quality
+- **Polygons**: Boundaries of the mining processes, in the `geometry`
+  column (raw data and `geo_level = "state"`)
+- **Several polygons per process**: Some processes appear in more than
+  one row, one per polygon, in the raw data and at `geo_level = "state"`
+- **Accuracy**: Depends on the quality of the ANM registry
 
 ### How municipality-level data is built
 
-SIGMINE is published by the ANM as polygons (one per mining process),
-not as municipality totals. To return `geo_level = "municipality"`, each
-process is assigned to a single municipality in these steps:
+SIGMINE is published by the ANM as polygons (some processes have more
+than one polygon). For `geo_level = "municipality"`, polygons of the
+same process are unioned and crossed against the package’s municipal
+mesh, returning **one row per process–municipality pair** (with
+`source_area_m2`, `intersection_area_m2`, and `is_sliver`). `area_m2`
+sums the ANM source area across the process’s polygons and repeats that
+full value on every row (**not additive across municipalities**).
 
-1.  The polygons are made valid and their Z/M dimensions are dropped.
-2.  Both the mining polygons and the municipal boundaries (the package’s
-    internal `geo_municipalities` layer) are projected to an equal-area
-    Albers conic projection (SIRGAS 2000 / Brazil Albers,
-    [EPSG:10857](https://epsg.io/10857)): standard parallels 2°S and
-    22°S, central meridian 54°W, latitude of origin 12°S, false easting
-    5,000,000 m, false northing 10,000,000 m, GRS80 ellipsoid. Centroids
-    are computed in meters, because centroids computed on
-    longitude/latitude are distorted.
-3.  The centroid of each polygon is computed.
-4.  Each centroid is matched to the municipality that contains it, and
-    each `processo` is kept only once.
-
-The projection follows IBGE’s recommendation for area calculations
-(equal-area Albers projection, standard parallels 2°S and 22°S, origin
-at 12°S and 54°W), described in the [BC250 technical
-documentation](https://geoftp.ibge.gov.br/cartas_e_mapas/bases_cartograficas_continuas/bc250/versao2023/informacoes_tecnicas/documentacao_tecnica__bc250_2023.pdf)
-(section “Cálculo de áreas e extensões”). The false easting and northing
-(5,000,000 m and 10,000,000 m) only shift the coordinates and do not
-affect areas or centroid positions.
-
-The result is **one municipality per process**: a mining area that
-crosses municipal borders is not split, and it is counted in the
-municipality where its centroid falls. For very irregular polygons, the
-centroid can fall outside the polygon itself, and then the process may
-be assigned to a neighboring municipality, or to none if the centroid
-falls outside every municipal polygon. The same method is used for
-active (`sigmine_active`) and inactive (`sigmine_inactive`) processes.
+For full details on the spatial overlay methodology, municipal mesh,
+equal-area Albers projection, sliver flags, and area columns, see the
+[Spatial Overlay
+wiki](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay).
 
 ### Important Limitations
 
-1.  **Only legal operations**: Artisanal/informal mining not included
-2.  **Status lags**: Official status may lag actual operational status
-3.  **Environmental permits**: May not reflect real-time compliance
-4.  **Spatial accuracy**: Boundaries may have uncertain precision
-5.  **Definition changes**: Mining classification/categories may evolve
+1.  **Only registered processes**: Mining without a registered ANM
+    process is not included
+2.  **Status lags**: The registered phase may lag the real situation of
+    the process
+3.  **Spatial accuracy**: Boundaries may have uncertain precision
+4.  **Definition changes**: Process phases and categories may evolve
 
 ------------------------------------------------------------------------
 
@@ -5269,6 +5460,14 @@ package page.
 DataZoom is developed by a team at Pontifícia Universidade Católica do
 Rio de Janeiro (PUC-Rio), Department of Economics. Our official website
 is at: <https://datazoom.com.br/pt/>.
+
+Data Zoom also maintains
+[datazoom.saude](https://github.com/datazoompuc/datazoom.saude) (DATASUS
+public health microdata),
+[datazoom.social](https://github.com/datazoompuc/datazoom.social) (PNAD
+Contínua) and the Stata package
+[datazoom_social](https://github.com/datazoompuc/datazoom_social_Stata)
+(IBGE household surveys: PNAD, Census, POF, PME and others).
 
 To cite package `datazoom.amazonia` in publications use:
 

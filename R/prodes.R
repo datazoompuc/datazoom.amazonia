@@ -3,13 +3,13 @@
 #' @description Loads data on deforestation in the Legal Amazon region.
 #'
 #' @param dataset A dataset name. Can be one of "deforestation", "residual_deforestation", "native_vegetation", "hydrography", "non_forest", or "clouds".
-#' @param time_period A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012.
+#' @param time_period A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012. Note that the PRODES reference year runs from August of the previous year to July of the indicated year (not the calendar year), and that mapped annual increments differ from INPE's official PRODES rate (which adjusts for cloud cover; obscured deforestation appears in later years or in \code{residual_deforestation}).
 #'    * Between 2007 - 2025 for dataset "deforestation". Deforestation for 2007 includes all cumulative deforestation up to 2007. For other years, deforestation is incremental
 #'    * Between 2010 - 2025 for dataset "residual_deforestation"
 #'    * Only 2025 for all other datasets
 #' @inheritParams load_baci
 #'
-#' @return A \code{tibble} with the selected data if raw_data is \code{FALSE}, and a \code{SpatRaster} is \code{TRUE}.
+#' @return A \code{tibble} with one row per Legal Amazon municipality and year if \code{raw_data} is \code{FALSE} (municipality columns named as in \code{load_climate()} and \code{load_sigmine()}: \code{municipality_code}, \code{municipality}, \code{state_code}, \code{state}, ...; \code{cod_municipio}, \code{municipio}, ... with \code{language = "pt"}), and a \code{SpatRaster} if \code{TRUE}.
 #'
 #' @examplesIf interactive()
 #' ### DO NOT RUN ###
@@ -60,7 +60,7 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
   ## Bind Global Variables ##
   ###########################
 
-  . <- area_km2 <- km <- ID <- name_muni <- NULL
+  . <- area_km2 <- km <- ID <- name_muni <- code_muni <- NULL
 
   #############################
   ## Define Basic Parameters ##
@@ -155,14 +155,15 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
     dataset = "geo_municipalities"
   )
 
-  # calculate area to join later
-
-  munic_areas <- munic %>%
+  amazon_codes <- datazoom.amazonia::municipalities$code_muni[
+    datazoom.amazonia::municipalities$legal_amazon == 1
+  ]
+  munic <- munic %>%
+    dplyr::filter(code_muni %in% amazon_codes) %>%
     dplyr::mutate(
       area_km2 = sf::st_area(.),
       area_km2 = units::set_units(area_km2, km^2)
-    ) %>%
-    sf::st_drop_geometry()
+    )
 
   # reading layers of the raster
 
@@ -180,50 +181,43 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
 
         message("Aggregating pixel values into <1km^2 rectangles")
 
-        # FRAGILE: (40, 20) assumes PRODES' raster keeps its current pixel
-        # resolution and grid orientation. A resolution change upstream
-        # would silently change what "aggregate to <1km^2" actually
-        # produces -- no error, just a wrong area calculation downstream.
+        # Each block holds the NUMBER of marked pixels in it (sum, na.rm),
+        # not their share (mean): outside the Legal Amazon the raster is NA,
+        # and so are the padding cells aggregate() adds where the raster's
+        # size is not a multiple of the factor, so a mean without na.rm made
+        # every block touching the Legal Amazon's edge NA and dropped its
+        # deforestation (0.3% to 0.9% of the area in border windows of
+        # Maranhao, Acre and Rondonia, v20260408 raster), and a mean with
+        # na.rm would spread the marked pixels over the whole block, NA part
+        # included. Count times the area of one pixel matches the
+        # pixel-level total.
+        #
+        # FRAGILE: (40, 20) -- 40 rows by 20 columns, about 1.2 x 0.6 km on
+        # the current 0.0002689 degree grid -- assumes PRODES' raster keeps
+        # its current pixel resolution and grid orientation. A resolution
+        # change upstream would silently change what "aggregate to <1km^2"
+        # actually produces -- no error, just a coarser or finer boundary
+        # approximation downstream.
+        block <- c(40, 20)
         df <- df %>%
-          terra::aggregate(fact = c(40, 20), fun = "mean")
+          terra::aggregate(fact = block, fun = "sum", na.rm = TRUE)
 
         message("Calculating area of each pixel")
 
-        pixel_areas <- terra::cellSize(df, unit = "km")
+        # area of one pixel, at the latitude of each block
+        pixel_areas <- terra::cellSize(df, unit = "km") / prod(block)
 
         message("Extracting pixel values\n")
 
-        counts <- terra::extract(
-          df * pixel_areas, # adds the number of marked pixels * the area
-          terra::vect(munic),
-          fun = sum,
-          weights = TRUE,
+        counts <- raster_municipal_extract(
+          df * pixel_areas,
+          munic,
+          fun = "sum",
           na.rm = TRUE
-        )
-
-        # add year column
-        counts <- counts %>%
-          dplyr::mutate(year = year)
-
-        # combining with municipality areas
-
-        counts <- munic_areas %>%
-          dplyr::bind_cols(counts) %>%
-          dplyr::select(-ID)
-
-        # add km2 units
-
-        counts <- counts %>%
-          dplyr::mutate(dplyr::across(dplyr::all_of(layer), ~ units::set_units(., "km^2")))
-
-        # drop cities with no pixels
-
-        counts <- counts %>%
-          tidyr::drop_na(dplyr::all_of(layer))
-
-        # rename variable to match the dataset
-
-        counts <- counts %>%
+        ) %>%
+          dplyr::mutate(year = year) %>%
+          dplyr::mutate(dplyr::across(dplyr::all_of(layer), ~ units::set_units(., "km^2"))) %>%
+          tidyr::drop_na(dplyr::all_of(layer)) %>%
           dplyr::rename(!!paste(param$dataset, "km2", sep = "_") := !!rlang::sym(layer))
 
         # return data frame
@@ -236,17 +230,6 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
   dat <- dat %>%
     dplyr::bind_rows()
 
-  # remove exceding municipality
-  ## Passagem Franca (MA) is at 43.95o west, thus mistakenly included through the 44o west rule
-  # FRAGILE: a single hardcoded municipality name, matched by exact string.
-  # If IBGE's municipality boundaries shift, or another municipality edges
-  # over the same 44 degrees-west rule in a future geo_municipalities
-  # release, this filter neither catches the new case nor notices if
-  # "Passagem Franca" itself stops needing the exclusion -- no error either
-  # way, just a silently wrong municipality count.
-  dat <- dat %>%
-    dplyr::filter(name_muni != "Passagem Franca")
-
   ################################
   ## Harmonizing Variable Names ##
   ################################
@@ -257,13 +240,14 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
     # a new PRODES dataset, or a renamed existing one, silently leaves that
     # column un-translated in pt output instead of erroring.
     col_names <- c(
-      cod_ibge = "code_muni",
+      cod_municipio = "code_muni",
       municipio = "name_muni",
       cod_uf = "code_state",
       uf = "abbrev_state",
       nome_uf = "name_state",
       cod_regiao = "code_region",
-      regiao = "name_region",
+      nome_regiao = "name_region",
+      area_municipio_km2 = "area_km2",
       desmatamento_km2 = "deforestation_km2",
       desmatamento_residual_km2 = "residual_deforestation_km2",
       vegetacao_nativa_km2 = "native_vegetation_km2",
@@ -277,13 +261,27 @@ load_prodes <- function(dataset = "deforestation", raw_data = FALSE,
       dplyr::rename(dplyr::any_of(col_names))
   }
 
-  if (param$language == "eng") dat_mod <- dat
+  # same municipality columns as load_climate(), load_sigmine(),
+  # load_deter() and load_degrad()
+  if (param$language == "eng") {
+    dat_mod <- dat %>%
+      dplyr::rename(dplyr::any_of(c(
+        municipality_code = "code_muni",
+        municipality = "name_muni",
+        state_code = "code_state",
+        state = "abbrev_state",
+        state_name = "name_state",
+        region_code = "code_region",
+        region_name = "name_region",
+        municipality_area_km2 = "area_km2"
+      )))
+  }
 
   #################
   ## Return data ##
   #################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 # ---- PRODES raster legend --------------------------------------------------

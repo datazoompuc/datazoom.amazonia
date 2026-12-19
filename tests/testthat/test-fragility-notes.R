@@ -48,31 +48,56 @@ tagged_sources <- list(
   # name + state join to the IBGE table). 2026-12-17: 2 more for Ameaca e Pressao (its
   # dashboard feed and list of periods, and the columns and coded words it reads).
   list(r_path = file.path(pkg_root, "R", "imazon.R"), label = "R/imazon.R", min_tags = 5),
-  list(r_path = file.path(pkg_root, "R", "prodes.R"), label = "R/prodes.R", min_tags = 4),
+  # Passagem Franca hardcoded filter replaced by Legal Amazon pre-filtering
+  list(r_path = file.path(pkg_root, "R", "prodes.R"), label = "R/prodes.R", min_tags = 3),
   list(r_path = file.path(pkg_root, "R", "baci.R"), label = "R/baci.R", min_tags = 3),
   # Added 2026-10-21 alongside PAM's two FRAGILITY_SOURCES rows: pam.R has 3
   # (the hardcoded SIDRA table ids, the label-derived column renames, the six
   # named IBGE variable ids) and R/download.R gained a second tag, counted in
   # its entry below (sidra_download()'s classific = "all" default).
   list(r_path = file.path(pkg_root, "R", "pam.R"), label = "R/pam.R", min_tags = 3),
+  # Added 2026-11-12 alongside population's two FRAGILITY_SOURCES rows: population.R has
+  # 3 (the year -> table map, the two renamed variable ids, the census-2022 variable
+  # filter); R/download.R's tags are the ones already counted in its entry below.
+  list(r_path = file.path(pkg_root, "R", "population.R"), label = "R/population.R", min_tags = 3),
+  # Added 2026-10-30 alongside pibmunic's two FRAGILITY_SOURCES rows: pibmunic.R has
+  # 3 (the bare sidra_code that means "no classification", the label-derived
+  # geographic columns, the label matching by variable id); R/download.R's tags
+  # are the ones already counted in its entry below.
+  list(r_path = file.path(pkg_root, "R", "pibmunic.R"), label = "R/pibmunic.R", min_tags = 3),
   # Added 2026-10-22 alongside PPM's two FRAGILITY_SOURCES rows: ppm.R has 3
   # (the hardcoded SIDRA table ids, the IBGE variable ids each dataset names, the
   # classification-label columns the pivots use) and R/download.R gained a second
   # tag, counted in its entry below (sidra_get_table()'s no-classification route).
   list(r_path = file.path(pkg_root, "R", "ppm.R"), label = "R/ppm.R", min_tags = 3),
+  # Added 2026-11-23 alongside cempre's two FRAGILITY_SOURCES rows: cempre.R has 4 (the two
+  # tables the series is in, the sector-by-variable suffix of a column's name, the sector list,
+  # the label-derived column names and pivot); R/download.R's tags are the ones already counted
+  # in its entry below.
+  list(r_path = file.path(pkg_root, "R", "cempre.R"), label = "R/cempre.R", min_tags = 4),
+  # Added 2026-11-28 alongside ibama's two FRAGILITY_SOURCES rows: ibama.R has 3 (the embargo
+  # table's columns, read by IBAMA's own names; the fines' required columns; the fines' money
+  # conversion, which depends on how fread() types each column); R/download.R's tags are the ones
+  # already counted in its entry below (the CSV readers for embargoed_areas and the fines are two).
+  list(r_path = file.path(pkg_root, "R", "ibama.R"), label = "R/ibama.R", min_tags = 3),
+  # Added 2026-10-31 alongside PEVS's three FRAGILITY_SOURCES rows: pevs.R has 3 (the
+  # hardcoded SIDRA table ids, the label-derived column names and pivot range, the
+  # variable ids each dataset names); R/download.R's tags are the ones already counted
+  # in its entry below and R/dictionary.R's the ones in its entry (the PEVS variables
+  # note is one of them).
+  list(r_path = file.path(pkg_root, "R", "pevs.R"), label = "R/pevs.R", min_tags = 3),
   # R/dictionary.R holds every source's dictionary: 2 tags as of 2026-10-22, the
   # ANEEL one (the ~variable column names) and the PPM section's (its codes are
   # copies of IBGE's classifications), the latter wired into PPM's
   # FRAGILITY_SOURCES rows.
   list(r_path = file.path(pkg_root, "R", "dictionary.R"), label = "R/dictionary.R", min_tags = 2),
-  # Added 2026-10-19 alongside TerraClimate's two FRAGILITY_SOURCES rows (its
-  # treatment code spans two files): climate.R has 3 (the hard-coded bounding
-  # boxes, the whole-calendar-year time window, the layer naming the pivot
+  # climate.R has 2 (the whole-calendar-year time window and the layer naming
+  # the pivot relies on; hard-coded bounding boxes were replaced by sf::st_bbox(map)).
   # relies on) and download.R has 1 (the file-name pattern with its embedded
   # start year). R/download.R is shared by every source: its tags reach a PR
   # body only through a FRAGILITY_SOURCES row pointing at it, and today those
   # are TerraClimate's and PAM's (2 tags as of 2026-10-21).
-  list(r_path = file.path(pkg_root, "R", "climate.R"), label = "R/climate.R", min_tags = 3),
+  list(r_path = file.path(pkg_root, "R", "climate.R"), label = "R/climate.R", min_tags = 2),
   list(r_path = file.path(pkg_root, "R", "download.R"), label = "R/download.R", min_tags = 2),
   # Added 2026-10-21 for the certificate fallback (R/balanca_tls.R): 2 tags, the
   # host name its pattern accepts and the hard-coded copy of the certificates it
@@ -98,7 +123,19 @@ tagged_sources <- list(
   # last one was split in two when the dictionary URLs moved into the manifest
   # (the manifest-sourced URL and its fake-200 failure mode; the Latin-1
   # encoding and column names).
-  list(r_path = file.path(pkg_root, "R", "comex.R"), label = "R/comex.R", min_tags = 4)
+  list(r_path = file.path(pkg_root, "R", "comex.R"), label = "R/comex.R", min_tags = 4),
+  # Added 2026-11-17 alongside SIGMINE's FRAGILITY_SOURCES row: 3 tags
+  # (positional across(nome:uf, ...) + "DADO NAO CADASTRADO", Albers proj4 +
+  # first-polygon-per-process municipality matching, and hardcoded DBF column
+  # names).
+  list(r_path = file.path(pkg_root, "R", "sigmine.R"), label = "R/sigmine.R", min_tags = 3),
+  # Added alongside IEMA's FRAGILITY_SOURCES row: 1 tag (Drive .xlsx 2-column
+  # schema and "CITY (UF)" row extraction).
+  list(r_path = file.path(pkg_root, "R", "iema.R"), label = "R/iema.R", min_tags = 1),
+  # Added alongside Censo Agro's FRAGILITY_SOURCES rows: 2 tags (explicit
+  # sidra_code classifications and last_col group_id / unit 1620 / variable 216
+  # assumptions).
+  list(r_path = file.path(pkg_root, "R", "censoagro.R"), label = "R/censoagro.R", min_tags = 2)
 )
 
 for (src in tagged_sources) {

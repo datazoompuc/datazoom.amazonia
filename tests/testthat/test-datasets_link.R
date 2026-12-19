@@ -192,7 +192,7 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     ),
     url = ifelse(
       survey == "prodes",
-      "https://terrabrasilis.dpi.inpe.br/download/dataset/legal-amz-prodes/raster/prodes_amazonia_legal_2025_v20260408.zip",
+      "https://terrabrasilis.dpi.inpe.br/download/dataset/legal-amz-prodes/raster/prodes_amazonia_legal_2025_v20261019.zip",
       url
     ),
     url = ifelse(
@@ -241,12 +241,11 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
       TRUE ~ url
     ),
     available_time = ifelse(survey == "comex", "1997-2026", available_time),
-    available_time = ifelse(
-      survey == "prodes" & dataset == "deforestation", "2007-2025",
-      ifelse(
-        survey == "prodes" & dataset == "residual_deforestation", "2010-2025",
-        ifelse(survey == "prodes", "2025", available_time)
-      )
+    available_time = dplyr::case_when(
+      survey == "prodes" & dataset == "deforestation" ~ "2007-2025",
+      survey == "prodes" & dataset == "residual_deforestation" ~ "2010-2025",
+      survey == "prodes" ~ "2025",
+      TRUE ~ available_time
     ),
     available_time = ifelse(
       survey == "aneel" & dataset == "energy_development_budget",
@@ -310,6 +309,7 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     # mapbiomas_transition's available_time.
     url = dplyr::case_when(
       survey == "aneel" & dataset == "energy_generation" ~ "https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv",
+      survey == "ibama" & dataset == "embargoed_areas" ~ "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv",
       survey == "mapbiomas" & dataset %in% c(
         "mapbiomas_cover", "mapbiomas_mining", "mapbiomas_transition", "mapbiomas_water"
       ) ~ NA_character_,
@@ -318,6 +318,75 @@ fixture <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds")) %>%
     available_time = dplyr::case_when(
       survey == "mapbiomas" & dataset == "mapbiomas_transition" ~ NA_character_,
       TRUE ~ available_time
+    )
+  )
+
+# Delta #24 -- population (2026-11-12; see actions/scrapers/resolve_population.R's
+# header). One change to an existing row that datasets_link() shows:
+#   * available_time: refreshed from IBGE's own data and from the tables of the three
+#     years the estimates table does not have ("2001-2021" -> "2001-2022, 2024-2026":
+#     the 2022 census, and the estimates of 2024 to 2026; 2023 has no data). Not pinned
+#     value by value -- resolve_population.R rewrites it every year -- but by the test
+#     further down. The golden comparison below blanks population's available_time on
+#     both sides.
+# sidra_code stays the bare table number "6579": a bare code now MEANS "this table has
+# no classification" (load_population() sends the request without one), which the
+# resolver checks. docs_url (the survey page -> the table's own page) and resolver were
+# populated too (not datasets_link() columns).
+
+# Delta #25 -- cempre (2026-11-23; see actions/scrapers/resolve_cempre.R's header). Two
+# changes to the existing row, both shown by datasets_link():
+#   * sidra_code: "6449" -> "9418/c12762/117897". IBGE closed table 6449 with the 2021 data
+#     and publishes 2022 onwards in table 9418 (same name, same CNAE classification, same
+#     four variables); the manifest now names the open table, with the classification
+#     and the Total that load_cempre() sends, and load_cempre() asks the closed table for
+#     2006-2021 (cempre_closed_tables in R/cempre.R). Spelled out for the reason PPM's
+#     codes are: a bare code now MEANS "this table has no classification".
+#   * available_time: "2006-2020" -> "2006-2024", from IBGE's own data (the manifest had
+#     stopped at 2020 though 6449 has 2021, and 2022-2024 are in 9418). Not pinned value by
+#     value -- resolve_cempre.R rewrites it every year -- but by the test further down. The
+#     golden comparison below blanks cempre's available_time on both sides.
+# docs_url (the survey page, which answers HTTP 403 behind a bot challenge -> the open
+# table's own page) and resolver were populated too (not datasets_link() columns).
+fixture <- fixture %>%
+  dplyr::mutate(
+    sidra_code = dplyr::if_else(survey == "cempre", "9418/c12762/117897", sidra_code)
+  )
+
+# Delta #26 -- ibama embargoed_areas (2026-11-28; see actions/scrapers/resolve_ibama.R's
+# header). One change to the existing row, shown by datasets_link():
+#   * url: the shapefile zip on pamgia.ibama.gov.br, which answers HTTP 404 since at least
+#     2026-11-28, -> IBAMA's open-data CSV of embargo terms (Azure Blob Storage), which load_ibama()
+#     now reads and returns as an sf object. available_time stays blank (the row is in
+#     manifest_validate.R's AVAILABLE_TIME_EXEMPT) and collected_fines / distributed_fines are
+#     untouched. docs_url (the portal's dataset page) and resolver were populated too (not
+#     datasets_link() columns).
+fixture <- fixture %>%
+  dplyr::mutate(
+    url = dplyr::if_else(
+      survey == "ibama" & dataset == "embargoed_areas",
+      "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/TERMOS_DE_EMBARGO/TERMO_EMBARGO/termo_de_embargo.csv",
+      url
+    )
+  )
+
+# Delta #27 -- ibama collected_fines and distributed_fines (2026-12-02; see
+# actions/scrapers/resolve_ibama.R's header). One change to each existing row, shown by
+# datasets_link():
+#   * url: the per-state `$state$` CSVs on dadosabertos.ibama.gov.br, which IBAMA stopped
+#     updating on 2026-04-20, -> IBAMA's national zip of each (Azure Blob Storage), which holds
+#     one CSV per state and was current on 2026-12-02. available_time stays blank (the rows are in
+#     manifest_validate.R's AVAILABLE_TIME_EXEMPT). docs_url (the portal's dataset page), resolver
+#     and archive_file (the name of a state's CSV in the zip) were populated too (not
+#     datasets_link() columns, so only the per-field matrix sees them).
+fixture <- fixture %>%
+  dplyr::mutate(
+    url = dplyr::case_when(
+      survey == "ibama" & dataset == "collected_fines" ~
+        "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/ARRECADACAO_DE_MULTAS_AMBIENTAIS_POR_BENS_TUTELADOS/arrecadacao_de_multas_ambientais_por_bens_tutelados_csv.zip",
+      survey == "ibama" & dataset == "distributed_fines" ~
+        "https://stibamadadosabertosprd.blob.core.windows.net/dados-abertos/dados/MULTAS_AMBIENTAIS_DISTRIBUIDAS_POR_BENS_TUTELADOS/multas_ambientais_distribuidas_por_bens_tutelados_csv.zip",
+      TRUE ~ url
     )
   )
 
@@ -360,14 +429,38 @@ fixture <- fixture %>%
     )
   )
 
+# Delta #21 -- pibmunic (2026-10-30; see actions/scrapers/resolve_pibmunic.R's
+# header). One change to an existing row that datasets_link() shows:
+#   * available_time: refreshed from IBGE's own data ("2002-2021" -> "2002-2023").
+#     Not pinned value by value -- resolve_pibmunic.R rewrites it every year -- but
+#     by the test further down. The golden comparison below blanks pibmunic's
+#     available_time on both sides.
+# sidra_code stays the bare table number "5938": a bare code now MEANS "this table has
+# no classification" (load_pibmunic() sends the request without one), which the
+# resolver checks. docs_url (the survey page -> the table's own page) and resolver
+# were populated too (not datasets_link() columns).
+
 # Delta #14 -- sigmine (2026-10). sigmine_inactive is a genuinely new row, and
 # both sigmine rows now declare available_geo "state, municipality" (the
 # geo_level choices load_sigmine() actually supports). See R/sigmine.R.
+# The sigmine_active url also moved: the ANM retired SIGMINE/BRASIL.zip (404)
+# and now serves the file at SIGMINE/PROCESSOS_MINERARIOS/BRASIL.zip.
+#
+# Delta #26 -- sigmine onboarding (2026-11-17; see actions/scrapers/resolve_sigmine.R):
+# available_time is now populated from each shapefile's DBF `ANO` column
+# ("1934-2026" for sigmine_active, "1935-2026" for sigmine_inactive) and
+# refreshed by the resolver every run (blanked in the exact-match golden
+# comparison below and asserted on its own in the delta #26 test).
+# resolver was populated too (not a datasets_link() column).
 fixture <- fixture %>%
   dplyr::mutate(
     available_geo = dplyr::if_else(
       survey == "sigmine" & dataset == "sigmine_active",
       "state, municipality", available_geo
+    ),
+    url = dplyr::if_else(
+      survey == "sigmine" & dataset == "sigmine_active",
+      "https://dadosabertos.anm.gov.br/SIGMINE/PROCESSOS_MINERARIOS/BRASIL.zip", url
     )
   ) %>%
   dplyr::bind_rows(
@@ -376,6 +469,29 @@ fixture <- fixture %>%
       sidra_code = NA_character_, available_time = NA_character_,
       available_geo = "state, municipality",
       url = "https://dadosabertos.anm.gov.br/SIGMINE/PROCESSOS_MINERARIOS/PROCESSOS_INATIVOS.zip"
+    )
+  )
+
+# Delta #22 -- pevs (2026-10-31; see actions/scrapers/resolve_pevs.R's header).
+# Two kinds of change, both on existing rows:
+#   * sidra_code: the three rows read a whole table ("289" etc.) and now spell the
+#     classification out ("289/c193/all"). sidrar builds the same request either
+#     way, but for "all" it first scrapes an IBGE HTML page that sits behind a bot
+#     challenge, and load_pevs() failed with "Error in Download." where the page was
+#     challenged. Pinned below.
+#   * available_time: refreshed from IBGE's own data (all three end in 2025, not
+#     2023). Not pinned value by value -- resolve_pevs.R rewrites it every year -- but
+#     by the test further down. The golden comparison below blanks pevs's
+#     available_time on both sides.
+# docs_url (the survey page -> each row's own table page) and resolver were populated
+# too (not datasets_link() columns).
+fixture <- fixture %>%
+  dplyr::mutate(
+    sidra_code = dplyr::case_when(
+      survey == "pevs" & dataset == "pevs_forest_crops" ~ "289/c193/all",
+      survey == "pevs" & dataset == "pevs_silviculture" ~ "291/c194/all",
+      survey == "pevs" & dataset == "pevs_silviculture_area" ~ "5930/c734/all",
+      TRUE ~ sidra_code
     )
   )
 
@@ -437,23 +553,140 @@ fixture <- fixture %>%
     )
   )
 
-test_that("datasets_link() returns the exact pre-normalization column set and order", {
+
+# Delta #27 -- censoagro (2026-12-13; see actions/scrapers/resolve_censoagro.R):
+# The 9 classified tables now spell out their classification in sidra_code
+# ("263/c220/all", ..., "6907/c12443/110056") so load_censoagro() avoids
+# sidrar's Cloudflare-challenged HTML lookup; table 265 has no classification
+# and stays bare ("265"). docs_url (each row's /tabela/<table> page) and
+# resolver were populated too (not datasets_link() columns). iema and imazon
+# keep their existing url and available_time unchanged.
+fixture <- fixture %>%
+  dplyr::mutate(
+    sidra_code = dplyr::case_when(
+      survey == "censoagro" & dataset == "agricultural_area_use" ~ "264/c222/all",
+      survey == "censoagro" & dataset == "agricultural_land_area" ~ "263/c220/all",
+      survey == "censoagro" & dataset == "agricultural_producer_condition" ~ "280/c12441/all",
+      survey == "censoagro" & dataset == "animal_production" ~ "281/c12443/all",
+      survey == "censoagro" & dataset == "animal_products" ~ "282/c12444/all",
+      survey == "censoagro" & dataset == "livestock_production" ~ "6907/c12443/110056",
+      survey == "censoagro" & dataset == "vegetable_production_area" ~ "283/c12445/all",
+      survey == "censoagro" & dataset == "vegetable_production_permanent" ~ "1730/c227/all",
+      survey == "censoagro" & dataset == "vegetable_production_temporary" ~ "1731/c226/all",
+      TRUE ~ sidra_code
+    )
+  )
+
+# Delta #23 -- available_time coverage (2026-11-01; see resolve_mapbiomas.R,
+# resolve_epe.R and resolve_aneel.R). Two changes:
+#   * A `geo_level` column, and one line per row for a dataset whose rows
+#     genuinely cover different years: mapbiomas_transition (which used to show
+#     NA), mapbiomas_mining and mapbiomas_water. Pinned by the tests below; the
+#     golden comparison leaves these three out.
+#   * available_time now refreshed by the resolvers for EPE's two consumption
+#     datasets and aneel/energy_generation. The golden comparison blanks them on
+#     both sides; the test further down pins what shouldn't move. Industrial's
+#     start changed from 2004 to 2012: the file has no earlier industrial rows.
+per_row_datasets <- c("mapbiomas_transition", "mapbiomas_mining", "mapbiomas_water")
+refreshed_datasets <- c("consumer_energy_consumption", "industrial_energy_consumption", "energy_generation")
+
+test_that("datasets_link() returns the pre-normalization columns plus geo_level", {
   expect_equal(
     names(datasets_link()),
-    c("survey", "dataset", "sidra_code", "available_time", "available_geo", "url")
+    c("survey", "dataset", "geo_level", "sidra_code", "available_time", "available_geo", "url")
   )
 })
 
-test_that("datasets_link() matches the golden fixture (schema normalization is a no-op beyond the two documented changes)", {
-  actual <- datasets_link() %>% dplyr::arrange(survey, dataset)
-  expected <- fixture %>% dplyr::arrange(survey, dataset)
+test_that("a dataset whose rows cover different years gets one correct line per row", {
+  expect_available_time <- function(dataset, expected) {
+    lines <- datasets_link(source = "mapbiomas", dataset = dataset)
+    for (geo in names(expected)) {
+      expect_equal(lines$available_time[lines$geo_level == geo], expected[[geo]], info = paste(dataset, geo))
+      expect_equal(lines$url[lines$geo_level == geo], dataset_url("mapbiomas", dataset, geo_level = geo), info = paste(dataset, geo))
+    }
+    expect_setequal(lines$geo_level, names(expected))
+  }
+  # start years and frozen rows only would still pass after a refresh, so these
+  # read each row's value from the manifest rather than pinning end years
+  for (d in per_row_datasets) {
+    geos <- link_table()$geo_level[link_table()$dataset == d]
+    expected <- stats::setNames(
+      lapply(geos, function(g) dataset_field("mapbiomas", d, "available_time", geo_level = g)),
+      geos
+    )
+    expect_gt(length(unique(unlist(expected))), 1)
+    expect_available_time(d, expected)
+  }
 
+  # the frozen files never move: these two are safe to pin
+  transition <- datasets_link(source = "mapbiomas", dataset = "mapbiomas_transition")
+  expect_equal(transition$available_time[transition$geo_level == "municipality"], "1985-2023")
+  water <- datasets_link(source = "mapbiomas", dataset = "mapbiomas_water")
+  expect_equal(water$available_time[water$geo_level == "state"], "1985-2022")
+})
+
+test_that("a dataset whose rows agree on available_time stays on one line, with no geo_level", {
+  for (d in c("mapbiomas_cover", "mapbiomas_irrigation")) {
+    line <- datasets_link(source = "mapbiomas", dataset = d)
+    expect_equal(nrow(line), 1, info = d)
+    expect_true(is.na(line$geo_level), info = d)
+    expect_false(is.na(line$available_time), info = d)
+  }
+  expect_equal(nrow(datasets_link(source = "epe", dataset = "consumer_energy_consumption")), 1)
+
+  # only those three datasets ever span several lines
+  all_lines <- datasets_link()
+  several <- unique(all_lines$dataset[duplicated(all_lines[, c("survey", "dataset")])])
+  expect_setequal(several, per_row_datasets)
+  # and each dataset's lines stay together
+  runs <- rle(paste(all_lines$survey, all_lines$dataset))
+  expect_equal(anyDuplicated(runs$values), 0)
+})
+
+test_that("refreshed available_time keeps the start years the source publishes (delta #23)", {
+  start_year <- function(x) as.integer(sub("-.*", "", x))
+  epe <- function(d) datasets_link(source = "epe", dataset = d)$available_time
+  expect_equal(start_year(epe("consumer_energy_consumption")), 2004L)
+  expect_equal(start_year(epe("industrial_energy_consumption")), 2012L)
+  expect_true(max(parse_years(epe("consumer_energy_consumption"))) >= 2026L)
+  expect_true(max(parse_years(epe("industrial_energy_consumption"))) >= 2026L)
+  expect_true(max(parse_years(datasets_link(source = "aneel", dataset = "energy_generation")$available_time)) >= 2026L)
+})
+
+test_that("datasets_link() matches the golden fixture (schema normalization is a no-op beyond the documented changes)", {
+  actual <- datasets_link() %>%
+    dplyr::filter(!dataset %in% per_row_datasets) %>%
+    dplyr::select(-geo_level) %>%
+    dplyr::arrange(survey, dataset)
+  expected <- fixture %>%
+    dplyr::filter(!dataset %in% per_row_datasets) %>%
+    dplyr::arrange(survey, dataset)
+
+  # Refreshed by the resolvers, see delta #23 and the test above.
+  actual$available_time[actual$dataset %in% refreshed_datasets] <- NA_character_
+  expected$available_time[expected$dataset %in% refreshed_datasets] <- NA_character_
+
+  # cempre's available_time is asserted on its own in the test after population's (delta #25).
+  actual$available_time[actual$survey == "cempre"] <- NA_character_
+  expected$available_time[expected$survey == "cempre"] <- NA_character_
+  # population's available_time is asserted on its own in the test after pevs's (delta #24).
+  actual$available_time[actual$survey == "population"] <- NA_character_
+  expected$available_time[expected$survey == "population"] <- NA_character_
+  # pibmunic's available_time is asserted on its own in the test after pam's (delta #21).
+  actual$available_time[actual$survey == "pibmunic"] <- NA_character_
+  expected$available_time[expected$survey == "pibmunic"] <- NA_character_
   # pam's available_time is asserted on its own in the next test (delta #18).
   actual$available_time[actual$survey == "pam"] <- NA_character_
   expected$available_time[expected$survey == "pam"] <- NA_character_
+  # pevs's available_time is asserted on its own in the test after the duplicated-row one (delta #22).
+  actual$available_time[actual$survey == "pevs"] <- NA_character_
+  expected$available_time[expected$survey == "pevs"] <- NA_character_
   # ppm's available_time is asserted on its own in the next test (delta #19).
   actual$available_time[actual$survey == "ppm"] <- NA_character_
   expected$available_time[expected$survey == "ppm"] <- NA_character_
+  # sigmine's available_time is asserted on its own in the delta #26 test.
+  actual$available_time[actual$survey == "sigmine"] <- NA_character_
+  expected$available_time[expected$survey == "sigmine"] <- NA_character_
 
   # imazon's available_time is asserted on its own in the test after ppm's (delta #20).
   actual$available_time[actual$survey == "imazon"] <- NA_character_
@@ -485,6 +718,25 @@ test_that("pam's available_time follows IBGE's coverage: same start years, end y
   expect_equal(new$available_time[ended_1987], old$available_time[ended_1987])
   expect_true(all(last_year(new$available_time[!ended_1987]) >= 2024))
   expect_true(all(last_year(old$available_time[!ended_1987]) == 2023))
+})
+
+test_that("pibmunic's available_time follows IBGE's coverage: same start year, end year brought up to date (delta #21)", {
+  old <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds"))
+  old <- old[old$survey == "pibmunic", ]
+  new <- datasets_link(source = "pibmunic")
+  expect_equal(nrow(new), 1)
+  expect_setequal(new$dataset, old$dataset)
+
+  first_year <- function(x) as.integer(sub("-.*", "", x))
+  last_year <- function(x) as.integer(sub(".*-", "", x))
+
+  # IBGE's table starts where the manifest said (2002), and the old range was two editions behind
+  expect_equal(first_year(new$available_time), first_year(old$available_time))
+  expect_equal(first_year(new$available_time), 2002)
+  expect_equal(last_year(old$available_time), 2021)
+  expect_gte(last_year(new$available_time), 2023)
+  # and the bare table number is still what it was
+  expect_equal(new$sidra_code, old$sidra_code)
 })
 
 test_that("ppm's available_time follows IBGE's coverage: same start years, end years brought up to date (delta #19)", {
@@ -523,6 +775,86 @@ test_that("imazon's two SAD datasets start in 2008 and reach at least 2025, its 
 
 test_that("the duplicated pam/permanent_crops row stays fixed", {
   expect_equal(nrow(datasets_link(dataset = "permanent_crops")), 1)
+})
+
+test_that("pevs's available_time follows IBGE's coverage: same start years, end years brought up to date (delta #22)", {
+  old <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds"))
+  old <- old[old$survey == "pevs", ]
+  new <- datasets_link(source = "pevs")
+  expect_equal(nrow(new), 3)
+  expect_setequal(new$dataset, old$dataset)
+  new <- new[match(old$dataset, new$dataset), ]
+
+  first_year <- function(x) as.integer(sub("-.*", "", x))
+  last_year <- function(x) as.integer(sub(".*-", "", x))
+
+  # IBGE's tables start where the manifest said (1986; silviculture area 2013) ...
+  expect_equal(first_year(new$available_time), first_year(old$available_time))
+  expect_equal(first_year(new$available_time[new$dataset == "pevs_silviculture_area"]), 2013)
+  # ... and the old ranges were two editions behind
+  expect_true(all(last_year(old$available_time) == 2023))
+  expect_true(all(last_year(new$available_time) >= 2025))
+})
+
+test_that("population's available_time follows IBGE's coverage: same start year, the 2022 census and the newer estimates added, 2023 a gap (delta #24)", {
+  old <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds"))
+  old <- old[old$survey == "population", ]
+  new <- datasets_link(source = "population")
+  expect_equal(nrow(new), 1)
+  expect_equal(new$dataset, old$dataset)
+
+  old_years <- parse_years(old$available_time)
+  new_years <- parse_years(new$available_time)
+  expect_equal(min(new_years), min(old_years))
+  expect_equal(min(new_years), 2001)
+  expect_equal(max(old_years), 2021)
+  # every year the manifest had is still there, 2007 and 2010 included, with the census of 2022 and the newer estimates
+  expect_true(all(old_years %in% new_years))
+  expect_true(all(c(2022, 2024) %in% new_years))
+  expect_gte(max(new_years), 2026)
+  # 2023 is no year of the series: no estimate was published, and the census came the year before
+  expect_false(2023 %in% new_years)
+  # and the bare table number is still what it was
+  expect_equal(new$sidra_code, old$sidra_code)
+})
+
+test_that("cempre's available_time follows IBGE's coverage: same start year, 2021 from the closed table and 2022-2024 from its successor, no gap (delta #25)", {
+  old <- readRDS(test_path("fixtures", "datasets_link_pre_normalize.rds"))
+  old <- old[old$survey == "cempre", ]
+  new <- datasets_link(source = "cempre")
+  expect_equal(nrow(new), 1)
+  expect_equal(new$dataset, old$dataset)
+
+  old_years <- parse_years(old$available_time)
+  new_years <- parse_years(new$available_time)
+  expect_equal(min(new_years), min(old_years))
+  expect_equal(min(new_years), 2006)
+  expect_equal(max(old_years), 2020)
+  # every year the manifest had is still there, with 2021 (table 6449's last) and 2022 onwards (table 9418)
+  expect_true(all(old_years %in% new_years))
+  expect_true(all(c(2021, 2022, 2024) %in% new_years))
+  expect_gte(max(new_years), 2024)
+  # no gap: the two tables join up year by year (their values do not -- see load_cempre()'s help)
+  expect_equal(new_years, seq(min(new_years), max(new_years)))
+  # the code now names the open table with the classification and the Total the loader sends
+  expect_equal(old$sidra_code, "6449")
+  expect_equal(new$sidra_code, "9418/c12762/117897")
+})
+
+test_that("sigmine's available_time follows the ANM shapefiles' ANO range (delta #26)", {
+  sigmine <- datasets_link(source = "sigmine")
+  expect_setequal(sigmine$dataset, c("sigmine_active", "sigmine_inactive"))
+
+  first_year <- function(x) as.integer(sub("-.*", "", x))
+  last_year <- function(x) as.integer(sub(".*-", "", x))
+
+  active <- sigmine[sigmine$dataset == "sigmine_active", ]
+  inactive <- sigmine[sigmine$dataset == "sigmine_inactive", ]
+
+  expect_equal(first_year(active$available_time), 1934L)
+  expect_gte(last_year(active$available_time), 2026L)
+  expect_equal(first_year(inactive$available_time), 1935L)
+  expect_gte(last_year(inactive$available_time), 2026L)
 })
 
 test_that("filtering by source narrows correctly", {
@@ -577,31 +909,25 @@ test_that("SIDRA-sourced datasets have NA url -- their data comes from sidra_cod
   }
 })
 
-test_that("exactly the 4 MapBiomas datasets with genuinely disagreeing rows have a NA catalog url", {
-  # Pins delta #8 (see file header) explicitly: these 4 -- and ONLY these
-  # 4 -- have one geo_level deliberately pinned to a different Dataverse
-  # collection than its siblings (see resolve_mapbiomas.R), so their real
-  # manifest rows disagree on url and datasets_link()'s collapsed value is
-  # NA. A NA url here is not "we don't know the url" -- it's "ask for a
-  # specific geo_level with dataset_url()" (see test-fase4-metadata.R).
-  na_url_datasets <- c("mapbiomas_cover", "mapbiomas_mining", "mapbiomas_transition", "mapbiomas_water")
-  for (d in na_url_datasets) {
-    expect_true(
-      is.na(datasets_link(source = "mapbiomas", dataset = d, url = TRUE)),
-      info = paste(d, "expected NA url")
-    )
-  }
+test_that("only mapbiomas_cover, whose rows differ on url but not on years, has a NA catalog url", {
+  # Pins delta #8 (see file header): one geo_level is deliberately pinned to a
+  # different Dataverse collection than its siblings (see resolve_mapbiomas.R),
+  # so the rows disagree on url. mapbiomas_cover's rows agree on years, so it
+  # stays on one line and its collapsed url is NA -- not "we don't know the url"
+  # but "ask for a specific geo_level with dataset_url()" (see
+  # test-fase4-metadata.R). The other three datasets like it now get one line per
+  # row (delta #23), each with its own real url.
+  expect_true(is.na(datasets_link(source = "mapbiomas", dataset = "mapbiomas_cover", url = TRUE)))
 
-  # Every OTHER mapbiomas dataset must still have a real, non-NA url --
-  # confirming the NA-ness above is specific to those 4, not a blanket
-  # regression across the whole survey.
+  # Every OTHER mapbiomas dataset must have a real, non-NA url -- confirming the
+  # NA-ness above is specific, not a blanket regression across the whole survey.
   other_datasets <- setdiff(
     datasets_link(source = "mapbiomas")$dataset,
-    na_url_datasets
+    "mapbiomas_cover"
   )
   for (d in other_datasets) {
     expect_false(
-      is.na(datasets_link(source = "mapbiomas", dataset = d, url = TRUE)),
+      anyNA(datasets_link(source = "mapbiomas", dataset = d, url = TRUE)),
       label = paste(d, "url")
     )
   }

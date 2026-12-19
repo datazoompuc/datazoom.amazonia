@@ -33,9 +33,17 @@ sidra_download <- function(sidra_code = NULL, year, geo_level = "municipality",
   # Cloudflare bot challenge (HTTP 403) from some networks, and then the caller
   # gets a bare "Error in Download." (the reason sidrar captured is dropped
   # below). PAM spells the classification out in the manifest ("5457/c782/all")
-  # for that reason; ppm, pevs, pibmunic, cempre, censoagro and population
-  # still pass "all" and all failed this way, on 2026-10-21, from the machine
-  # PAM was investigated on.
+  # for that reason, and so do PPM, PEVS and PIB municipal now (a table with no
+  # classification -- PPM's 94 and 95, pibmunic's 5938, population's 6579, 793 and
+  # 4714, censoagro's 265 -- sends none, see sidra_get_table()); censoagro now
+  # spells out its classifications in the manifest too (via sidra_code_parts()). On
+  # 2026-10-21 ppm, pevs, pibmunic, censoagro and population all failed this way,
+  # from the machine PAM was investigated on. cempre was wrongly listed among them
+  # at the time: load_cempre() has always named its classification and category
+  # directly, never sidra_download()'s default, so it never hit this bug (checked
+  # live 2026-11-23). Its manifest row was spelled out then too
+  # ("9418/c12762/117897"), for the resolver's own "a bare code means no
+  # classification" convention (see resolve_cempre.R), not because of this trap.
   param$classific <- classific
   param$category <- category
 
@@ -52,17 +60,8 @@ sidra_download <- function(sidra_code = NULL, year, geo_level = "municipality",
     param$geo_reg <- "City"
   }
 
-  ### SPECIAL CASES: POPULATION FOR YEARS 2007 AND 2010
-  ### CONTAGEM DA POPULACAO AND CENSO DEMOGRAFICO
-  if (param$sidra_code == 6579) {
-    if (year == 2007) param$sidra_code <- 793 # https://sidra.ibge.gov.br/tabela/793
-    if (year == 2010) {
-      param$sidra_code <- 1378 # https://sidra.ibge.gov.br/tabela/1378
-
-      param$classific <- "c1"
-      param$category <- list(0)
-    }
-  }
+  ### SPECIAL CASES: population's per-year tables (2007, 2010, 2022) are chosen by
+  ### load_population() (population_special_tables, R/population.R), not here.
   if (param$sidra_code == 6907) {
     param$classific <- c("c12443")
     param$category <- list(110056)
@@ -300,7 +299,7 @@ sidra_download <- function(sidra_code = NULL, year, geo_level = "municipality",
 }
 
 # sidrar::get_sidra(), except that `classific = NULL` means "this table has no
-# classification" (PPM's tables 94 and 95) and is answered without sidrar's
+# classification" (PPM's tables 94 and 95, PIB municipal's 5938) and is answered without sidrar's
 # table lookup.
 #
 # FRAGILE: sidrar::get_sidra() cannot be told a table has no classification.
@@ -315,9 +314,9 @@ sidra_download <- function(sidra_code = NULL, year, geo_level = "municipality",
 # n8/n9 for meso/micro-regions) and the same response parsing. It stays correct only while that path layout
 # does; a table that does have a classification must not take this route (IBGE
 # answers HTTP 200 with only the "Total" slice -- 2 rows instead of 7 for table
-# 74, checked 2026-10-22 -- not an error), which is why resolve_ppm.R checks
-# that the manifest's code and the table agree. Every other caller passes a
-# classification or "all" and is untouched.
+# 74, checked 2026-10-22 -- not an error), which is why resolve_ppm.R and
+# resolve_pibmunic.R check that the manifest's code and the table agree. Every
+# other caller passes a classification or "all" and is untouched.
 sidra_get_table <- function(x, geo, period, geo.filter = NULL, classific = "all", category = "all") {
   if (!is.null(classific)) {
     return(sidrar::get_sidra(
@@ -344,9 +343,11 @@ sidra_get_table <- function(x, geo, period, geo.filter = NULL, classific = "all"
 # table 74, classification "c80", category list("all"); a bare "94" (a table
 # with no classification) -> classific and category NULL. The grammar is also
 # read by the actions/ resolvers (resolve_pam.R's pam_parse_code(), resolve_ppm.R's
-# ppm_parse_code()): those scripts never load the package, so each keeps its own
-# parser, and each resolver's test (test-pam-resolver.R, test-ppm-resolver.R)
-# fails if its parser disagrees with this one.
+# ppm_parse_code(), resolve_pibmunic.R's pibmunic_parse_code(), resolve_censoagro.R's
+# censoagro_parse_code()): those scripts never load the package, so each keeps its
+# own parser, and each resolver's test (test-pam-resolver.R, test-ppm-resolver.R,
+# test-pibmunic-resolver.R, test-censoagro-resolver.R) fails if its parser disagrees
+# with this one.
 sidra_code_parts <- function(code) {
   parts <- strsplit(code, "/", fixed = TRUE)[[1]]
   classified <- length(parts) > 1
@@ -488,6 +489,12 @@ perform_download <- function(path, temp, download_method, source, quiet = TRUE) 
     utils::download.file(url = path, destfile = temp, method = "curl", quiet = quiet)
   }
   if (download_method == "googledrive") {
+    if (!interactive() && !googledrive::drive_has_token()) {
+      tryCatch(
+        googledrive::drive_auth(),
+        error = function(e) googledrive::drive_deauth()
+      )
+    }
     message("Please follow the steps from `googledrive` package to download the data. This may take a while.\nIn case of authentication errors, run vignette(\"GOOGLEDRIVE\").")
     googledrive::drive_download(path, path = temp, overwrite = TRUE)
   }
@@ -751,13 +758,7 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
   if (source == "deter") {
     file_extension <- ".zip"
   }
-  if (source == "ibama") {
-    if (dataset == "embargoed_areas") {
-      file_extension <- ".zip"
-    } else {
-      file_extension <- ".csv"
-    }
-  }
+
   if (source == "aneel") {
     if (dataset == "energy_enterprises_distributed") {
       # empreendimento-geracao-distribuida.zip is a real zip archive -- unlike
@@ -892,7 +893,8 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
     ## Unzipping if the file is zipped
 
-    if (file_extension == ".zip") {
+    # not IBAMA's fines: only the requested states' files are extracted, by their reader below
+    if (file_extension == ".zip" && source != "ibama") {
       utils::unzip(temp, exdir = dir)
     }
 
@@ -940,7 +942,7 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       # renamed package and this used to hard-fail at sf::read_sf(). Prefer
       # the committed name when it's actually there (keeps behavior
       # unchanged in the normal case); otherwise fall back to finding the
-      # one real .shp by pattern, same as the sigmine/ibama branches below.
+      # one real .shp by pattern, same as the sigmine branch below.
       shp_name <- dataset_field(param$source, param$dataset, "archive_file")
       shp_path <- file.path(dir, shp_name)
       if (!file.exists(shp_path)) {
@@ -960,9 +962,12 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       dat <- purrr::quietly(sf::read_sf)(shp[1])$result
     }
     if (param$source == "ibama") {
-      shp <- list.files(dir, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)
-      dat_sf <- sf::read_sf(shp[1], quiet = TRUE)
-      dat <- tibble::as_tibble(dat_sf)
+      # FRAGILE: collected_fines and distributed_fines, one national zip each with a CSV per state
+      # (checked live 2026-12-02). The manifest's archive_file names them ("..._$state$.csv");
+      # resolve_ibama.R checks every run that the zip has one for each of the 27 states. temp is
+      # the zip itself, which the session cache keeps, so a later call for other states reads them
+      # without downloading it again. param$state is the vector of states asked for.
+      dat <- ibama_read_fines_zip(temp, param$state, dataset_field(param$source, param$dataset, "archive_file"))
     }
     if (param$source == "baci") {
       # archive_file carries the same version stamp as the URL (e.g.
@@ -1033,6 +1038,23 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
       dat <- data.table::fread(temp, encoding = "UTF-8")
     }
 
+  } else if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+    # FRAGILE: IBAMA's open-data CSV of embargo terms (checked live 2026-11-28): UTF-8 with a
+    # BOM, ";"-delimited, every field quoted, 117 thousand rows of 51 columns, half of them
+    # with polygons as WKT of up to 1.4 MB. fread()'s defaults are wrong for it in a way that
+    # does not error: sep and the BOM are detected, but NUM_PROCESSO ("02013003599202667")
+    # becomes an integer64 without its leading zero for 107,736 of the rows,
+    # SOLICITACAO_RECURSO ("058823.2026") a number, and the strings carry no encoding
+    # (mojibake wherever the session is not UTF-8). So every column is read as text and
+    # load_ibama() (ibama_embargoed_areas(), R/ibama.R) converts what it needs, empty strings
+    # to NA included: fread turns nothing into a missing value (na.strings = NULL; every field
+    # is quoted today, so a "NA" is text either way, and this keeps it so if IBAMA stops quoting).
+    # (collected_fines and distributed_fines are zips, read above.)
+    dat <- data.table::fread(
+      temp,
+      sep = ";", encoding = "UTF-8", colClasses = "character", na.strings = NULL, showProgress = FALSE
+    )
+
   } else if (param$source == "ips") {
     # param$sheet carries the requested YEARS (see load_ips()), not raw tab
     # names -- resolved against the workbook's own tabs here so a whitespace
@@ -1056,7 +1078,16 @@ external_download <- function(dataset = NULL, source = NULL, year = NULL,
 
   } else {
     if (file_extension == ".csv") {
-      dat <- data.table::fread(temp)
+      if (param$source == "ibama" && param$dataset == "embargoed_areas") {
+        dat <- data.table::fread(
+          temp,
+          sep = ";",
+          encoding = "UTF-8",
+          colClasses = list(character = c("COD_MUNICIPIO", "SEQ_TAD", "GEOM_AREA_EMBARGADA"))
+        )
+      } else {
+        dat <- data.table::fread(temp)
+      }
     }
     if (file_extension == ".txt") {
       dat <- readr::read_csv(temp)
@@ -1119,20 +1150,37 @@ datasets_link <- function(source = NULL, dataset = NULL, url = FALSE) {
   # It now lives in inst/extdata/manifest/v1/datasets_link.csv (see
   # R/manifest.R), refreshed by a scheduled GitHub Action and fetched at
   # runtime with a silent fallback to the packaged snapshot. This function
-  # keeps its original signature and return shape -- effective_table() drops
-  # every geo_level/year override row, so exactly one row per (survey,
-  # dataset) -- its own self-sufficient base row -- is ever visible here, in
-  # the original 6 columns and order (with "link" now named "url" -- no call
-  # site ever depended on that literal name; see R/manifest.R). Every
-  # existing call site is unaffected.
+  # keeps its original signature. Normally it returns one line per (survey,
+  # dataset), the collapsed row from effective_table(), with geo_level NA. A
+  # dataset whose rows genuinely cover different years (e.g. mapbiomas_mining,
+  # where municipality reaches 2023 and indigenous_land 2022) has no single
+  # correct available_time, so it returns one line per row instead, each with
+  # its own geo_level and values.
 
   survey <- geo_level <- year <- NULL
   sidra_code <- available_time <- available_geo <- NULL
 
-  link <- effective_table() %>%
-    dplyr::select(
-      survey, dataset, sidra_code, available_time, available_geo, url
-    )
+  columns <- c("survey", "dataset", "geo_level", "sidra_code", "available_time", "available_geo", "url")
+
+  collapsed <- effective_table()
+  rows <- link_table()
+  rows <- rows[!is.na(rows$dataset), ]
+
+  keys <- paste(rows$survey, rows$dataset, sep = "\r")
+  differs <- vapply(split(rows$available_time, keys), function(x) {
+    !agreed_value(x)$agree
+  }, logical(1))
+  differs <- names(differs)[differs]
+
+  collapsed_keys <- paste(collapsed$survey, collapsed$dataset, sep = "\r")
+  collapsed$geo_level <- NA_character_
+
+  link <- dplyr::bind_rows(
+    collapsed[!collapsed_keys %in% differs, columns],
+    rows[keys %in% differs, columns]
+  )
+  # back in the collapsed table's order, each dataset's lines staying together
+  link <- link[order(match(paste(link$survey, link$dataset, sep = "\r"), collapsed_keys)), ]
 
   if (!is.null(source)) {
     link <- link %>%

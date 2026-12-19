@@ -174,7 +174,7 @@ load_imazon <- function(dataset, raw_data = FALSE, time_period = NULL, language 
   ## Returning Data ##
   ####################
 
-  return(dat_mod)
+  return(tibble::as_tibble(dat_mod))
 }
 
 # The IBGE code of each row's municipality, from the package's `municipalities`

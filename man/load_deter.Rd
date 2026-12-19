@@ -21,7 +21,32 @@ whichever vocabulary the source used for that biome.}
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{sf} object.
+An \code{sf} object with one row per alert and municipality.
+Every product is cut at the boundaries of the package's municipal mesh, so
+all of them share one geography. \code{intersection_area_m2} (and
+\code{area}, the same value as a \code{units} object) is the area of the
+alert inside that municipality; \code{source_area_m2} is the area of the
+source polygon, repeated for every municipality it reaches and therefore
+not additive. Both are measured on the geometry in IBGE's equal-area Albers
+projection, in square metres. \code{is_sliver} flags pieces under
+1,000 square metres or under 0.1\\% of the source polygon: they count in
+area sums but should not count as an alert in that municipality. An alert
+that reaches no municipality is kept once with missing municipality fields.
+
+\code{alert_id} is the source's identifier: the UUID for
+\code{"deter_pantanal"} and \code{"deter_non_forest"}, the FID for
+\code{"deter_amz"} and \code{"deter_cerrado"}, which have no UUID.
+
+\code{"deter_amz"} and \code{"deter_cerrado"} are published by INPE
+already cut by INPE's own municipal boundaries, one row per
+alert-municipality part, with nothing linking the parts of one alert. For
+them the source polygon is that part, and the municipality INPE declares is
+kept in \code{code_muni_source}; \code{muni_divergent} is \code{TRUE}
+where it differs from the municipality found with the package's mesh. The
+other two products declare no municipality, so both columns are missing.
+
+Treated geometries are cut in the equal-area projection and returned in
+SIRGAS 2000 (EPSG:4674); raw output is returned as published.
 }
 \description{
 Loads data on changes in forest cover and vegetation detected by DETER,

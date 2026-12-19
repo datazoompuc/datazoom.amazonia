@@ -86,6 +86,6 @@ usethis::use_data(
   overwrite = TRUE
 )
 
-## Writing shapefile to /data-raw/
-
-write_rds(geo_municipalities, "./data-raw/geo_municipalities.rds", compress = "bz2")
+## The municipal mesh the package downloads (data-raw/geo_municipalities.rds)
+## is built by data-raw/build_geo_municipalities.R, from the unsimplified
+## version of the same geobr mesh. Only the attribute table is used here.

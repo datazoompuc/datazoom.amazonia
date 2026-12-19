@@ -138,6 +138,7 @@ include_vignette <- function(f) {
 |---|---|
 | **[Legal Amazon Municipalities](#legal-amazon-municipalities)** | _Dataset with Brazilian cities and whether they belong to the Legal Amazon_ |
 | **[The 'googledrive' package](#googledrive)** | _Troubleshooting and information for downloads from Google Drive_ |
+| **[Spatial Overlay Methodology](https://github.com/datazoompuc/datazoom.amazonia/wiki/Spatial-Overlay)** | _How the package relates vector and raster spatial sources to Brazilian municipalities_ |
 
 </table>
 
@@ -305,6 +306,8 @@ include_vignette("vignettes/GOOGLEDRIVE.Rmd")
 ## Credits
 
 DataZoom is developed by a team at Pontifícia Universidade Católica do Rio de Janeiro (PUC-Rio), Department of Economics. Our official website is at: <https://datazoom.com.br/pt/>.
+
+Data Zoom also maintains [datazoom.saude](https://github.com/datazoompuc/datazoom.saude) (DATASUS public health microdata), [datazoom.social](https://github.com/datazoompuc/datazoom.social) (PNAD Contínua) and the Stata package [datazoom_social](https://github.com/datazoompuc/datazoom_social_Stata) (IBGE household surveys: PNAD, Census, POF, PME and others).
 
 To cite package `datazoom.amazonia` in publications use:
 

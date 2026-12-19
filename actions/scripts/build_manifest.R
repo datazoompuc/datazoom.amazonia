@@ -290,6 +290,15 @@ resolver_partial_failed <- list()
 # before this existed, that distinction only ever reached the CI log via
 # the resolver's own message(), never the PR a human actually reads.
 resolver_fallback_notes <- list()
+# 2026-12-15: a third sibling, "notes", for what a resolver found that a human
+# should read once but that is neither a failure nor a heuristic match: IBAMA's
+# added column, a zip nobody has updated for 90 days (resolve_ibama.R). Unlike
+# partial_failures it never reaches total_failed or the exit code, so it opens
+# no issue (a stale source would otherwise re-open one every Monday); unlike
+# fallback_notes its PR-body heading does not say a URL came from a heuristic.
+# It shows in the step summary, the JSON report and, when the run opens a PR,
+# the PR body -- a run with no change opens none, so there it is the summary.
+resolver_notes <- list()
 
 for (src in names(registry)) {
   cat("Running resolver:", src, "... ")
@@ -383,6 +392,15 @@ for (src in names(registry)) {
   }
 
   partial <- attr(result, "partial_failures")
+  # An owned row that came back without available_time keeps its old value and
+  # looks fine, so it is reported the same way as any other partial failure.
+  not_refreshed <- available_time_not_refreshed(owned_rows, result)
+  if (length(not_refreshed) > 0) {
+    partial <- c(partial, paste0(
+      "available_time was not refreshed for: ", paste(not_refreshed, collapse = ", "),
+      " (add it to the resolver, or to AVAILABLE_TIME_EXEMPT if it has no years)"
+    ))
+  }
   if (!is.null(partial) && length(partial) > 0) {
     cat("OK (", nrow(result), "row(s) touched) -- but with", length(partial), "partial failure(s):\n")
     cat(paste("   -", partial, collapse = "\n"), "\n")
@@ -395,6 +413,12 @@ for (src in names(registry)) {
   if (!is.null(fallback_notes) && length(fallback_notes) > 0) {
     cat("  (used a fallback/heuristic match for", length(fallback_notes), "dataset(s) -- see PR body)\n")
     resolver_fallback_notes[[src]] <- fallback_notes
+  }
+
+  src_notes <- attr(result, "notes")
+  if (!is.null(src_notes) && length(src_notes) > 0) {
+    cat("  (", length(src_notes), " note(s), not failures -- see the step summary / PR body)\n", sep = "")
+    resolver_notes[[src]] <- src_notes
   }
 
   resolver_ok <- c(resolver_ok, src)
@@ -674,6 +698,7 @@ report <- list(
   resolvers_failed = resolver_failed,
   resolvers_partial_failed = resolver_partial_failed,
   resolvers_fallback_notes = resolver_fallback_notes,
+  resolvers_notes = resolver_notes,
   watchers_run = names(watch_registry),
   watchers_ok = watcher_ok,
   watchers_failed = watcher_failed,
@@ -731,6 +756,7 @@ cat("Resolvers OK:", if (length(resolver_ok)) paste(resolver_ok, collapse = ", "
 cat("Resolvers FAILED:", if (length(resolver_failed)) paste(names(resolver_failed), collapse = ", ") else "(none)", "\n")
 cat("Resolvers PARTIALLY FAILED:", if (length(resolver_partial_failed)) paste(names(resolver_partial_failed), collapse = ", ") else "(none)", "\n")
 cat("Resolvers using a fallback/heuristic match:", if (length(resolver_fallback_notes)) paste(names(resolver_fallback_notes), collapse = ", ") else "(none)", "\n")
+cat("Resolvers with notes (not failures):", if (length(resolver_notes)) paste(names(resolver_notes), collapse = ", ") else "(none)", "\n")
 cat("Resolvers SKIPPED (--skip):", if (length(skip_sources)) paste(skip_sources, collapse = ", ") else "(none)", "\n")
 cat("Watchers OK:", if (length(watcher_ok)) paste(watcher_ok, collapse = ", ") else "(none)", "\n")
 cat("Watchers FAILED:", if (length(watcher_failed)) paste(names(watcher_failed), collapse = ", ") else "(none)", "\n")
@@ -774,6 +800,8 @@ if (nzchar(summary_path)) {
     sprintf("- Resolvers FAILED: %s", if (length(resolver_failed)) paste(names(resolver_failed), collapse = ", ") else "(none)"),
     sprintf("- Resolvers PARTIALLY FAILED: %s", if (length(resolver_partial_failed)) paste(names(resolver_partial_failed), collapse = ", ") else "(none)"),
     sprintf("- Resolvers using a fallback/heuristic match: %s", if (length(resolver_fallback_notes)) paste(names(resolver_fallback_notes), collapse = ", ") else "(none)"),
+    sprintf("- Resolver notes (not failures): %s", if (length(resolver_notes)) paste(names(resolver_notes), collapse = ", ") else "(none)"),
+    unlist(lapply(resolver_notes, function(x) paste0("  - ", x)), use.names = FALSE),
     sprintf("- Resolvers SKIPPED (--skip): %s", if (length(skip_sources)) paste(skip_sources, collapse = ", ") else "(none)"),
     sprintf("- Watchers OK: %s", if (length(watcher_ok)) paste(watcher_ok, collapse = ", ") else "(none)"),
     sprintf("- Watchers FAILED: %s", if (length(watcher_failed)) paste(names(watcher_failed), collapse = ", ") else "(none)"),
@@ -869,6 +897,23 @@ if (length(resolver_fallback_notes) > 0) {
     "",
     unlist(lapply(names(resolver_fallback_notes), function(src) {
       c(sprintf("- `%s`:", src), paste0("  - ", resolver_fallback_notes[[src]]))
+    }))
+  )
+}
+
+# Resolver notes (see resolver_notes above): not failures and not heuristics, so
+# nothing here asks for extra scrutiny of a URL -- a human reads them once.
+if (length(resolver_notes) > 0) {
+  pr_body_lines <- c(
+    pr_body_lines,
+    "",
+    "**Resolver notes (not failures)** -- a resolver verified its rows and",
+    "found something worth reading once. None of it holds this PR back, and",
+    "none of it opened an issue; the same note comes back every run until",
+    "the source or the resolver changes:",
+    "",
+    unlist(lapply(names(resolver_notes), function(src) {
+      c(sprintf("- `%s`:", src), paste0("  - ", resolver_notes[[src]]))
     }))
   )
 }

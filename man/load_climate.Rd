@@ -24,7 +24,7 @@ load_climate(
 \item{legal_amazon_only}{A \code{boolean} setting the return of Legal Amazon Data (\code{TRUE}) or Country's Data (\code{FALSE}). Defaults to \code{FALSE}}
 }
 \value{
-An \code{sf} object with the selected climate data merged onto Brazilian municipalities.
+A \code{tibble} with one row per municipality and month if \code{raw_data} is \code{FALSE}: the mean of the TerraClimate cells, each weighted by the exact fraction of it inside the municipality. If \code{raw_data} is \code{TRUE}, one row per municipality and cell, with one column per month (e.g. \code{precipitation_2020_01}), \code{cell_id} and \code{cell_share} (\code{id_celula} and \code{fracao_celula} with \code{language = "pt"}), the fraction of the cell inside the municipality, from which the treated value is \code{sum(value * cell_share) / sum(cell_share)} over non-missing cells.
 }
 \description{
 Spatial data on climate variables, extracted from Climatology Lab's TerraClimate.

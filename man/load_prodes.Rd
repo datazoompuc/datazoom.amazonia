@@ -16,7 +16,7 @@ load_prodes(
 
 \item{raw_data}{A \code{boolean} setting the return of raw (\code{TRUE}) or processed (\code{FALSE}) data.}
 
-\item{time_period}{A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012.
+\item{time_period}{A \code{numeric} indicating for which years the data will be loaded, in the format YYYY. Can be any vector of numbers, such as 2010:2012. Note that the PRODES reference year runs from August of the previous year to July of the indicated year (not the calendar year), and that mapped annual increments differ from INPE's official PRODES rate (which adjusts for cloud cover; obscured deforestation appears in later years or in \code{residual_deforestation}).
 \itemize{
 \item Between 2007 - 2025 for dataset "deforestation". Deforestation for 2007 includes all cumulative deforestation up to 2007. For other years, deforestation is incremental
 \item Between 2010 - 2025 for dataset "residual_deforestation"
@@ -26,7 +26,7 @@ load_prodes(
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble} with the selected data if raw_data is \code{FALSE}, and a \code{SpatRaster} is \code{TRUE}.
+A \code{tibble} with one row per Legal Amazon municipality and year if \code{raw_data} is \code{FALSE} (municipality columns named as in \code{load_climate()} and \code{load_sigmine()}: \code{municipality_code}, \code{municipality}, \code{state_code}, \code{state}, ...; \code{cod_municipio}, \code{municipio}, ... with \code{language = "pt"}), and a \code{SpatRaster} if \code{TRUE}.
 }
 \description{
 Loads data on deforestation in the Legal Amazon region.

@@ -2,7 +2,7 @@
 #
 # Where external_download() puts a download. With the cache off it used to be
 # the session's tempdir() itself, and the zip readers find their file by
-# pattern -- sigmine/ibama/aneel with recursive = TRUE, which also reaches the
+# pattern -- sigmine/deter/aneel with recursive = TRUE, which also reaches the
 # datazoom-cache/ dirs earlier cached calls left there. So a shapefile one
 # source extracted could be read back as another's. Offline: perform_download()
 # is mocked to hand over a small zipped shapefile per source.
@@ -26,27 +26,32 @@ test_that("with the cache off, a download never reads another source's extracted
   clear_download_cache()
   work <- withr::local_tempdir()
   zips <- list(
-    sigmine = make_shp_zip(work, "sigmine_layer"),
-    ibama = make_shp_zip(work, "ibama_layer")
+    sigmine_active = make_shp_zip(work, "sigmine_active_layer"),
+    sigmine_inactive = make_shp_zip(work, "sigmine_inactive_layer")
   )
   testthat::local_mocked_bindings(
-    perform_download = function(path, temp, download_method, source, ...) file.copy(zips[[source]], temp, overwrite = TRUE)
+    # perform_download() gets the URL, not the dataset: the two SIGMINE
+    # datasets differ by file name (BRASIL.zip, PROCESSOS_INATIVOS.zip).
+    perform_download = function(path, temp, ...) {
+      dataset <- if (grepl("INATIVOS", path, fixed = TRUE)) "sigmine_inactive" else "sigmine_active"
+      file.copy(zips[[dataset]], temp, overwrite = TRUE)
+    }
   )
 
-  # sigmine first, cached: its shapefile now sits under tempdir()/datazoom-cache/
+  # sigmine_active first, cached: its shapefile now sits under tempdir()/datazoom-cache/
   withr::with_options(list(datazoom.amazonia.cache = TRUE), {
     sig <- external_download(source = "sigmine", dataset = "sigmine_active")
   })
-  expect_equal(sig$origin, "sigmine_layer")
+  expect_equal(sig$origin, "sigmine_active_layer")
 
-  # then ibama with the cache off -- a recursive search of tempdir() found
-  # sigmine's .shp first ("datazoom-cache/..." sorts before "ibama_layer.shp")
+  # then sigmine_inactive with the cache off -- a recursive search of tempdir()
+  # used to find sigmine_active's .shp first ("datazoom-cache/..." sorts before "sigmine_inactive_layer.shp")
   withr::with_options(list(datazoom.amazonia.cache = FALSE), {
-    iba <- external_download(source = "ibama", dataset = "embargoed_areas")
-    iba_again <- external_download(source = "ibama", dataset = "embargoed_areas")
+    sig_in <- external_download(source = "sigmine", dataset = "sigmine_inactive")
+    sig_in_again <- external_download(source = "sigmine", dataset = "sigmine_inactive")
   })
-  expect_equal(iba$origin, "ibama_layer")
-  expect_equal(iba_again$origin, "ibama_layer")
+  expect_equal(sig_in$origin, "sigmine_inactive_layer")
+  expect_equal(sig_in_again$origin, "sigmine_inactive_layer")
 })
 
 test_that("a download that can't be read is not cached, so the next call downloads again", {

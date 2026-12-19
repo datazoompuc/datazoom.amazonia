@@ -16,7 +16,7 @@ load_baci(dataset = "HS92", raw_data = FALSE, time_period, language = "eng")
 \item{language}{A \code{string} that indicates in which language the data will be returned. Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}.
+A \code{list} of tibbles (if \code{raw_data} = \code{TRUE}) or a tibble (if \code{raw_data} = \code{FALSE}).
 }
 \description{
 Loads disaggregated data on bilateral trade flows for more than 5000 products and 200 countries.

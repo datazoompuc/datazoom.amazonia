@@ -11,25 +11,37 @@ load_ibama(dataset, raw_data = FALSE, states = "all", language = "eng")
 
 \item{raw_data}{A \code{boolean} setting the return of raw (\code{TRUE}) or processed (\code{FALSE}) data.}
 
-\item{states}{A \code{string} specifying for which states to download the data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). Does not apply to the "embargoed_areas" dataset.}
+\item{states}{A \code{string} specifying for which states to return data. It is "all" by default, but can be a single state such as "AC" or any vector such as c("AC", "AM"). The fines are published as one national file, which is downloaded whole (about 25 to 30 MB, once per R session) whatever \code{states} is; \code{states} chooses which states are read from it. Does not apply to the "embargoed_areas" dataset.}
 
 \item{language}{A \code{string} that indicates in which language the data will be returned. Currently, only Portuguese ("pt") and English ("eng") are supported.}
 }
 \value{
-A \code{tibble}.
+A \code{tibble}. For \code{dataset = "embargoed_areas"} it is an \code{sf} object (a \code{tibble} with a \code{geometry} column holding the embargoed polygons, in SIRGAS 2000, EPSG:4674), with one row per term, or per term and municipality for a polygon that reaches several: each row's polygon is the piece inside its municipality, as in \code{load_deter()} and \code{load_degrad()}. With \code{raw_data = TRUE} it is instead a \code{list} of tibbles, one per state (a single one, named "all", for \code{"embargoed_areas"}), each holding the table as IBAMA publishes it, with every column as text.
 }
 \description{
-Loads information on environmental fines in the Amazon region
+Loads information on environmental fines and on embargoed areas, from IBAMA's open data.
+}
+\details{
+\code{"embargoed_areas"} is IBAMA's open-data table of embargo terms (\emph{termos de embargo}): one row per term, updated daily, with the polygon of the embargoed area as geometry. \code{"collected_fines"} and \code{"distributed_fines"} are IBAMA's open-data tables of fines, published as one zip with a CSV per state; the requested states are bound together, their municipality is matched by name, and in Portuguese the IBGE code is the column \code{cod_municipio}. Until this version they were read from per-state files that IBAMA stopped updating in April 2026, and in which some penalty values of \code{"collected_fines"} came out 10 or 100 times too big.
+
+About half of the terms have no polygon in the source. They are kept, with an empty geometry (see \code{sf::st_is_empty()}), because their other columns still describe the embargo; \code{data[!sf::st_is_empty(data), ]} keeps the terms that have one. The geometry is \code{MULTIPOLYGON}: IBAMA's polygons, repaired and cut at the municipal boundaries in IBGE's equal-area Albers projection, where the areas are measured, and returned in SIRGAS 2000. A term without a usable polygon keeps its own geometry, or an empty one. Some of IBAMA's polygons repeat the same outline two or more times, as parts of one \\code{MULTIPOLYGON}; the repair merges the copies, so the geometry and \\code{source_area_m2} cover the area once, while \\code{embargoed_area_amount}, IBAMA's own figure, counts it once per copy (twice or more).
+
+The municipality comes from the package's municipal mesh, in three tiers recorded in \code{muni_method} (\code{metodo_municipio}): "intersection", the polygon crossed with the mesh, one row per municipality it reaches, each row with the term's whole polygon and with \code{source_area_m2}, \code{intersection_area_m2} and \code{is_sliver}; "point", for a term without a polygon, the municipality that contains its reference point; "declared", otherwise, IBAMA's own IBGE code where the mesh has it. \code{code_muni_source} (\code{cod_municipio_fonte}) is IBAMA's code, and \code{muni_divergent} (\code{divergencia_municipio}) flags a placed municipality that differs from it. A term none of the tiers places (a code IBGE does not have, such as a "provisional municipality", and no polygon or point) keeps \code{NA} municipality fields. Dates and times are returned as IBAMA registers them, typing errors included (a few terms have an embargo date in the 17th century or in the year 2925).
+
+Until this version \code{"embargoed_areas"} was read from a shapefile that IBAMA took offline, and returned a plain \code{tibble} with a point (\code{longitude}, \code{latitude}) per area. The point is still there, as the reference location of the term, next to the polygons.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}
 ### DO NOT RUN ###
-# download treated embargoed areas data in english
+# download treated embargoed areas data in english (an sf object)
 data <- load_ibama(
   dataset = "embargoed_areas",
   raw_data = FALSE,
   language = "eng"
 )
+
+# keep only the terms that come with a polygon
+polygons <- data[!sf::st_is_empty(data), ]
 
 # download treated collected fines data from Bahia
 data <- load_ibama(
