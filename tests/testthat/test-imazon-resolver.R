@@ -21,6 +21,7 @@ skip_if_not_installed("curl")
 skip_if_not_installed("jsonlite")
 
 resolver_env <- new.env()
+source(file.path(actions_dir, "scripts", "sidra_api.R"), local = resolver_env) # the shared available_time helper
 source(file.path(actions_dir, "scrapers", "resolve_imazon.R"), local = resolver_env)
 list2env(as.list(resolver_env), environment())
 
@@ -162,17 +163,6 @@ test_that("only the datasets the manifest has are fetched, each row echoing its 
   expect_equal(out$available_time, c("2008-2026", "2008-2026"))
   expect_false(DEGRADATION_URL %in% seen$urls)
   expect_equal(sum(seen$urls == DEFORESTATION_URL), 1) # once, however many rows
-})
-
-test_that("available_time is written in the grammar parse_years() reads, gaps included", {
-  expect_equal(imazon_years_to_available_time(2008:2026), "2008-2026")
-  expect_equal(imazon_years_to_available_time(c(2008:2024, 2026)), "2008-2024, 2026")
-  expect_equal(imazon_years_to_available_time(c(2026L, 2008L, 2008L, 2010L)), "2008, 2010, 2026") # unsorted, repeated, isolated
-  expect_equal(imazon_years_to_available_time(2020L), "2020")
-  expect_true(is.na(imazon_years_to_available_time(integer(0))))
-  for (years in list(2008:2026, c(2008:2024, 2026), c(2008L, 2010L, 2026L))) {
-    expect_equal(parse_years(imazon_years_to_available_time(years)), years)
-  }
 })
 
 # ---- /periodo ------------------------------------------------------------------------------------

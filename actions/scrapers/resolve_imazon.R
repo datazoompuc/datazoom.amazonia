@@ -93,6 +93,10 @@
 # `available_time` from the years /periodo lists (the manifest's was typed by hand) and
 # echoes `url`, the template: nothing else is owned.
 #
+# `available_time` is written by sidra_api_years_to_available_time() (2008, 2009, 2010,
+# 2012 -> "2008-2010, 2012", the grammar parse_years() reads), the shared helper in
+# actions/scripts/sidra_api.R, which build_manifest.R loads before the resolvers.
+#
 # Needs curl and jsonlite (CI-only, like the other resolvers).
 
 IMAZON_API <- "https://dashboards.imazongeo.org.br/sad/api/sad"
@@ -124,17 +128,6 @@ IMAZON_AP_CLASSES <- c("ameaca", "pressao")
 IMAZON_AP_MODALITIES <- c("ti", "uce", "ucf")
 IMAZON_AP_MIN_ROWS <- 40L # a full quarter has 80 (76 in 2025's first): half is a truncated file
 IMAZON_AP_TOP <- 10L
-
-# 2008, 2009, 2010, 2012 -> "2008-2010, 2012": the grammar parse_years() reads.
-imazon_years_to_available_time <- function(years) {
-  years <- sort(unique(as.integer(years)))
-  if (length(years) == 0L) {
-    return(NA_character_)
-  }
-  ends <- c(which(diff(years) != 1L), length(years))
-  starts <- c(1L, utils::head(ends, -1L) + 1L)
-  paste(mapply(function(s, e) if (s == e) as.character(years[s]) else paste(years[s], years[e], sep = "-"), starts, ends), collapse = ", ")
-}
 
 # /periodo's JSON -> list(problem, ano_min, ano_max, mes_max).
 imazon_parse_period <- function(text) {
@@ -365,9 +358,9 @@ resolve_imazon <- function(rows) {
 
     message(sprintf(
       "resolve_imazon(): %s ok -- %d rows, %s, latest month %d/%d",
-      dataset, check$rows, imazon_years_to_available_time(check$years), max(check$years), check$last_month
+      dataset, check$rows, sidra_api_years_to_available_time(check$years), max(check$years), check$last_month
     ))
-    results[[dataset]] <- imazon_years_to_available_time(check$years)
+    results[[dataset]] <- sidra_api_years_to_available_time(check$years)
   }
 
   # ---- Ameaca e Pressao: one file per period listed by /periodo, all of them checked ----
@@ -468,6 +461,6 @@ imazon_resolve_ap <- function(template, fetch, text_of) {
   }
   list(
     problem = character(0), periods = period$periods,
-    available_time = imazon_years_to_available_time(period$periods$year), max_rows = max_rows
+    available_time = sidra_api_years_to_available_time(period$periods$year), max_rows = max_rows
   )
 }
