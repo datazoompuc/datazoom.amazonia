@@ -585,8 +585,7 @@ test_that("the CI wiring that lets a Linux runner verify balanca.mdic.gov.br is 
   step_ref <- "./.github/actions/trust-serpro-intermediate"
   wired <- list(
     "update-manifest.yaml" = list(job = "refresh-manifest", before = "Run build_manifest.R", after = "Install resolver + package dependencies"),
-    "check-load-br-trade.yaml" = list(job = "check", before = "Run checks for load_br_trade", after = "r-lib/actions/setup-r-dependencies@v2"),
-    "check-dz-amazonia.yaml" = list(job = "check-downloads", before = "Run checks for one function", after = "Install package dependencies")
+    "check-downloads.yaml" = list(job = "check-downloads", before = "Run checks for one function", after = "Install package dependencies")
   )
   for (wf_name in names(wired)) {
     wf <- yaml::read_yaml(file.path(pkg_root, ".github", "workflows", wf_name))
@@ -608,7 +607,7 @@ test_that("the CI wiring that lets a Linux runner verify balanca.mdic.gov.br is 
     expect_false(any(vapply(steps, function(s) grepl("acserproar46ovtlsca2025", text_of(s$run)), logical(1))), info = wf_name)
   }
   # only the load_br_trade job of the matrix workflow gets it: the other 21 are untouched
-  matrix_step <- yaml::read_yaml(file.path(pkg_root, ".github", "workflows", "check-dz-amazonia.yaml"))$jobs[["check-downloads"]]$steps
+  matrix_step <- yaml::read_yaml(file.path(pkg_root, ".github", "workflows", "check-downloads.yaml"))$jobs[["check-downloads"]]$steps
   matrix_step <- Filter(function(s) identical(s$uses, step_ref), matrix_step)[[1]]
   expect_equal(matrix_step$`if`, "matrix.fn == 'load_br_trade'")
 })
@@ -650,7 +649,7 @@ test_that("a stale bundled chain becomes a pull request in the weekly run -- and
   expect_lt(i_trust + 1, i_build)
 
   # the check workflows have no write permission and do not ask: they keep the annotation
-  for (wf_name in c("check-load-br-trade.yaml", "check-dz-amazonia.yaml")) {
+  for (wf_name in c("check-downloads.yaml")) {
     wf <- workflow(wf_name)
     expect_null(wf$permissions, info = wf_name)
     job <- wf$jobs[[1]]

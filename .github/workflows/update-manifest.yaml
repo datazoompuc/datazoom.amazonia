@@ -15,7 +15,7 @@ name: Update dataset URL manifest
 
 on:
   schedule:
-    # Monday 05:00 UTC -- clear of the existing monthly check-dz-amazonia.yaml
+    # Monday 05:00 UTC -- clear of the existing monthly check-downloads.yaml
     # (1st of the month, 03:00 UTC), so the two never compete for runners.
     - cron: "0 5 * * 1"
   workflow_dispatch:

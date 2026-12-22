@@ -843,7 +843,7 @@ pr_body_lines <- c(
   "",
   "Checklist before merging:",
   "- [ ] Confirm the new URL(s) actually serve the expected data",
-  "- [ ] Re-run the affected `check-load-<source>.yaml` workflow",
+  "- [ ] Re-run `check-downloads.yaml` for the affected `load_<source>` function",
   "- [ ] If a collection/version bump, check whether R/*.R hardcodes",
   "      anything that also needs to change (sheet names, raster",
   "      legend codes -- see prodes.R, mapbiomas.R, epe.R)",

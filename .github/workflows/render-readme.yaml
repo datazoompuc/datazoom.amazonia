@@ -5,8 +5,9 @@ on:
     branches:
       - '**'
       - '!master'
+      - '!main'
     paths:
-      - '**.Rmd'
+      - 'README.Rmd'
   workflow_dispatch:
 
 env:

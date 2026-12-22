@@ -1,20 +1,17 @@
-name: Monthly data download check
+name: Check data downloads
 
 on:
   schedule:
     - cron: "0 3 1 * *"
   workflow_dispatch:
-
-jobs:
-  check-downloads:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-
-    strategy:
-      max-parallel: 4
-      fail-fast: false
-      matrix:
-        fn:
+    inputs:
+      fn:
+        description: "Function to test ('all' or a specific load_* function)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
           - load_aneel
           - load_baci
           - load_br_trade
@@ -38,9 +35,27 @@ jobs:
           - load_seeg
           - load_sigmine
 
+jobs:
+  check-downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    strategy:
+      max-parallel: 4
+      fail-fast: false
+      matrix:
+        fn: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.fn != '' && github.event.inputs.fn != 'all') && fromJSON(format('["{0}"]', github.event.inputs.fn)) || fromJSON('["load_aneel","load_baci","load_br_trade","load_cempre","load_censoagro","load_climate","load_degrad","load_deter","load_epe","load_ibama","load_iema","load_imazon","load_ips","load_mapbiomas","load_pam","load_pevs","load_pibmunic","load_population","load_ppm","load_prodes","load_seeg","load_sigmine"]') }}
+
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      - name: Free disk space
+        if: matrix.fn == 'load_prodes'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+          df -h
 
       - name: Setup R
         uses: r-lib/actions/setup-r@v2
@@ -90,5 +105,3 @@ jobs:
         with:
           name: check-results-${{ matrix.fn }}
           path: check_results_${{ matrix.fn }}_*.csv
-
-
